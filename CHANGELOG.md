@@ -38,11 +38,15 @@ All notable changes to this package are listed here. The format follows
   wins. A request with the wrong state or session is refused and spends no code attempt. If
   the port cannot be bound, or the server refuses the field, sign-in works as before
   (INS-4700, contract 5.1 "Loopback hand-off").
-- Sign-in copy matches the hand-off: after you approve, the terminal says it signs in by
-  itself and asks for a code only if the page shows one. Write scopes in a workspace
-  without agent writes are described as left off, not refused. "Run again" advice names the
-  `login` command with the scopes asked for, so from `setup` it keeps the review-flow
-  scopes (INS-4698).
+- Sign-in copy matches the hand-off: after you approve, the terminal signs in by itself,
+  and you type a code only if the page shows one. This holds for the approve prompt, the
+  note when Workbench cannot be reached, `--help`, the README, the install guide and the
+  connect-workbench skill. Write scopes in a workspace without agent writes are described
+  as left off, not refused. Every "run again" message of the browser sign-in (cancelled,
+  denied, expired, not approved, too many unreadable codes, no attempts left, refused, too
+  many requests, token limit, no workspace, no agent access) names the `login` command with
+  the scopes asked for, so from `setup` it keeps the review-flow scopes. A plain `login`
+  still says `nexus-workbench login` (INS-4698).
 - `nexus-workbench login` waits for you to approve in the browser, then asks for the code.
   When the page says none of your workspaces has agent access yet, or you are not in a
   workspace yet, it explains (again only if the reason changes) and keeps waiting until
