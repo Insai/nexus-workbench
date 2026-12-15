@@ -43,8 +43,8 @@ need [uv](https://docs.astral.sh/uv/) and Python 3.10 or later.
    nexus-workbench login
    ```
 
-   It opens Workbench in the browser, where they approve this computer and type the code
-   shown. Add `--scope detail` (or a write scope) only when they ask for it. Never ask the
+   It opens Workbench in the browser, where they approve this computer. The terminal then
+   signs in by itself; only if that fails does the page show a code to type. Add `--scope detail` (or a write scope) only when they ask for it. Never ask the
    person to paste a token into the chat, and never put a token in an MCP config.
 
 4. Restart the agent session so the server is picked up, then call `whoami`. A workspace

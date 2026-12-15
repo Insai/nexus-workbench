@@ -73,7 +73,10 @@ def test_login_asks_for_scopes_and_saves_what_was_approved(
     assert cli.main(["login", "--scope", "detail", "--scope", "marks:write"]) == 0
     out = capsys.readouterr().out
     assert "Asking for scopes: read, detail, marks:write" in out
-    assert "Write scopes can be approved only in a workspace where Insai" in out
+    assert "the approve page leaves the write scopes off" in out
+    assert "refuses" not in out
+    # The "sign in again" advice names the command with the same scopes, not a bare login.
+    assert "run `nexus-workbench login --scope detail --scope marks:write` once it's on" in out
     assert "Scopes: read, detail" in out
     assert "Workbench approved fewer scopes than asked; left out: marks:write." in out
     assert requests(api)[0]["scopes"] == ["read", "detail", "marks:write"]

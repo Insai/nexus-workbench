@@ -486,7 +486,8 @@ def test_browser_login_waits_for_approval_then_asks_for_the_code(
     monkeypatch.setattr("builtins.input", prompt)
     assert cli.main(["login"]) == 0
     out = capsys.readouterr().out
-    assert out.count("Waiting for you to approve in the browser") == 1
+    assert out.count("Waiting for you to approve in the browser\u2026") == 1
+    assert "..." not in out
     assert "Approved." in out
     assert "none of your workspaces has agent access" in out  # the prompt covers the dead end
     assert prompts == ["Code: "]
@@ -753,6 +754,102 @@ def test_browser_login_denied_in_the_browser(
     assert prompts == []
 
 
+SCOPED_LOGIN = ["login", "--scope", "detail", "--scope", "marks:write"]
+
+
+def _cancel(api: FakeAPI, monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+    no_prompt(monkeypatch)  # an empty answer cancels
+
+
+def _deny(api: FakeAPI, monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+    api.login_status = True
+    browser_does(monkeypatch, lambda: api.deny(opened[-1]))
+    no_prompt(monkeypatch)
+
+
+def _expire(api: FakeAPI, monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+    api.login_status = True
+    api.login_errors["status"] = [(410, "login_expired")]
+    no_prompt(monkeypatch)
+
+
+def _unreadable(api: FakeAPI, monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+    monkeypatch.setattr("builtins.input", lambda text: "x")
+
+
+def _no_attempts(api: FakeAPI, monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+    approved: list[str] = []
+
+    def prompt(text: str) -> str:
+        if not approved:
+            approved.append(api.approve(opened[-1]))
+        return "ABCD-EFGH" if approved[0] != "ABCD-EFGH" else "ABCD-EFGJ"
+
+    monkeypatch.setattr("builtins.input", prompt)
+
+
+def _never_approved(api: FakeAPI, monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+    monkeypatch.setattr("builtins.input", lambda text: "ABCD-EFGH")
+
+
+def _refused(api: FakeAPI, monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+    api.login_errors["start"] = [(403, "forbidden")]
+    no_prompt(monkeypatch)
+
+
+def _rate_limited(api: FakeAPI, monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+    api.login_errors["start"] = [(429, "rate_limited")] * 10
+    no_prompt(monkeypatch)
+
+
+def _token_limit(api: FakeAPI, monkeypatch: pytest.MonkeyPatch, opened: list[str]) -> None:
+    api.token_limit = True
+    monkeypatch.setattr("builtins.input", approve_on_first_prompt(api, opened))
+
+
+START_AGAIN_FAILURES = {
+    "cancelled": (_cancel, "cancelled"),
+    "denied": (_deny, "denied in the browser"),
+    "expired": (_expire, "ran out of time"),
+    "unreadable codes": (_unreadable, "Too many unreadable codes"),
+    "no attempts left": (_no_attempts, "No attempts are left"),
+    "never approved": (_never_approved, "not approved in the browser"),
+    "refused": (_refused, "Workbench refused this sign-in"),
+    "rate limited": (_rate_limited, "Too many sign-in requests"),
+    "token limit": (_token_limit, "limit of 10 tokens"),
+}
+
+
+@pytest.mark.parametrize("scoped", [True, False], ids=["scoped", "plain"])
+@pytest.mark.parametrize("case", list(START_AGAIN_FAILURES))
+def test_browser_login_failures_name_the_login_with_the_same_scopes(
+    api: FakeAPI, monkeypatch: pytest.MonkeyPatch, capsys, case: str, scoped: bool
+) -> None:
+    """Every "start again" message names the login that asks for the same scopes.
+
+    From ``setup`` (which asks for the review-flow scopes) a bare ``login`` would replace
+    its token with a read-only one, so a scoped sign-in must never be told to run one.
+    """
+    from nexus_workbench import scopes as sc
+
+    arrange, needle = START_AGAIN_FAILURES[case]
+    api.agent_write = True  # approving a write scope needs agent writes on
+    opened = no_browser(monkeypatch)
+    arrange(api, monkeypatch, opened)
+    args = SCOPED_LOGIN if scoped else ["login"]
+    assert cli.main(args) != 0
+    err = capsys.readouterr().err
+    assert needle in err
+    assert auth.load_token(API_BASE).token is None
+    if scoped:
+        again = sc.login_command(["read", "detail", "marks:write"])
+        assert again != "nexus-workbench login"
+        assert f"`{again}`" in err
+        assert "`nexus-workbench login`" not in err
+    else:
+        assert "`nexus-workbench login`" in err
+
+
 def test_browser_login_expires_while_waiting(
     api: FakeAPI, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
@@ -886,6 +983,20 @@ def test_normalize_code() -> None:
     assert "8 characters" in (code_problem("ABC") or "")
     assert "I" in (code_problem("ABCDEFGI") or "")
     assert "0" in (code_problem("ABCDEFG0") or "")
+
+
+def test_approve_prompt_says_the_terminal_signs_in_by_itself() -> None:
+    from nexus_workbench import scopes as sc
+    from nexus_workbench.login import approve_prompt
+    from nexus_workbench.setup_cmd import REVIEW_SCOPES
+
+    text = approve_prompt()
+    assert "After you approve, the terminal signs in by itself." in text
+    assert "If the page shows a code instead, type it here." in text
+    assert "ABCD-EFGH" not in text
+    assert "run `nexus-workbench login` once it's on" in text
+    review = sc.login_command(REVIEW_SCOPES)
+    assert f"run `{review}` once it's on" in approve_prompt(review)
 
 
 # -- whoami / logout / recordings ------------------------------------------------------

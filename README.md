@@ -125,9 +125,10 @@ a server named `nexus`, so use one or the other, not both.
 
 ## Sign in
 
-`nexus-workbench login` opens Workbench in your browser. Approve this computer there,
-then type the code it shows (8 characters, like ABCD-EFGH) into the terminal. The token
-it makes lasts 90 days and is saved only on this computer.
+`nexus-workbench login` opens Workbench in your browser. Approve this computer there, and
+the terminal signs in by itself. If the page shows a code instead (8 characters, like
+ABCD-EFGH), type it into the terminal. The token it makes lasts 90 days and is saved only
+on this computer.
 
 If the browser flow is not available, or you prefer a token: in Workbench open the
 account menu, choose "Connect an agent", make a token, then run
@@ -156,8 +157,8 @@ nexus-workbench login --scope detail --scope marks:write
 | `channels:write` | Set the electrode sites of a recording's channels (staging only). | none: the `channels set` and `channels clear` commands |
 
 The approval page shows the scopes before you approve, and the person approving may give
-fewer. Write scopes can be approved only in a workspace where Insai has switched agent
-writes on; elsewhere the approval page refuses them, so sign in again without them. The
+fewer. In a workspace without agent writes, the approval page leaves the write scopes off
+and the sign-in goes ahead with reading only. The
 scopes the token got are saved with it and shown by `whoami` and `doctor`.
 Scopes never widen: to add one, sign in again. A token pasted with `login --token` keeps
 the scopes it was made with on the page.
@@ -172,7 +173,7 @@ scopes are not known without a call, so the server lists the read tools only.
 | Command | What it does |
 |---|---|
 | `nexus-workbench setup` | Install, register the MCP server, install skills, sign in. |
-| `nexus-workbench login` | Sign in: approve this computer in the browser and type the code shown. `--scope` asks for more than reading (repeat it). `--token` pastes a token instead. |
+| `nexus-workbench login` | Sign in: approve this computer in the browser; the terminal signs in by itself, or type the code if the page shows one. `--scope` asks for more than reading (repeat it). `--token` pastes a token instead. |
 | `nexus-workbench login --token` | Paste a token made in Workbench. Piped input works too: `nexus-workbench login --token < token.txt`. A token is never accepted as a command-line argument. |
 | `nexus-workbench logout` | Remove the saved token from this computer. |
 | `nexus-workbench whoami` | Show the workspace your token reads, your member id and the token's scopes. |

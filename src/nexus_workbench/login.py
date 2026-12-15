@@ -58,8 +58,8 @@ SESSION_SECONDS = 600.0
 EVENT_POLL_SECONDS = 0.25
 #: Printed when a sign-in asks for a write scope (contract 7.9).
 WRITE_SCOPES_NOTE = (
-    "Write scopes can be approved only in a workspace where Insai has switched agent writes "
-    "on. Elsewhere the approval page refuses them; sign in again without them."
+    "In a workspace without agent writes, the approve page leaves the write scopes off and "
+    "the sign-in goes ahead with reading only."
 )
 
 
@@ -72,17 +72,28 @@ class LoginCancelled(LoginFailed):
     was no input. ``setup`` treats this as a skipped step, not a failure."""
 
 
-CANCELLED_MESSAGE = "Sign-in was cancelled. Run `nexus-workbench login` to start again."
-APPROVE_PROMPT = (
-    "After you approve, Workbench shows a code like ABCD-EFGH. If it says none of your "
-    "workspaces has agent access yet, request it on that page and run "
-    "`nexus-workbench login` again once it's on."
-)
-WAITING_MESSAGE = "Waiting for you to approve in the browser..."
+#: The command a bare ``login`` asks the person to run again.
+LOGIN_AGAIN = "nexus-workbench login"
+
+
+def cancelled_message(again: str = LOGIN_AGAIN) -> str:
+    return f"Sign-in was cancelled. Run `{again}` to start again."
+
+
+def approve_prompt(again: str = LOGIN_AGAIN) -> str:
+    """Printed under the approval link. ``again`` is the command that asks for the same scopes."""
+    return (
+        "After you approve, the terminal signs in by itself. If the page shows a code "
+        "instead, type it here. If the page says none of your workspaces has agent access "
+        f"yet, request it there and run `{again}` once it's on."
+    )
+
+
+WAITING_MESSAGE = "Waiting for you to approve in the browser…"
 STILL_WAITING_NOTE = "Still waiting. Switch account and reload the page, or press Ctrl-C to stop."
 STATUS_UNREACHABLE_NOTE = (
-    "Could not check the sign-in with Workbench. Approve in the browser, then type the code "
-    "shown there."
+    "Could not check the sign-in with Workbench. Approve in the browser. If the terminal "
+    "does not sign in by itself, type the code the page shows."
 )
 
 
@@ -102,28 +113,31 @@ def workbench_home(approval_url: str) -> str | None:
     return f"https://{parts.netloc}{base}/"
 
 
-def no_agent_access_message(approval_url: str) -> str:
+def no_agent_access_message(approval_url: str, again: str = LOGIN_AGAIN) -> str:
     home = workbench_home(approval_url)
     where = f"Workbench ({home})" if home else "Workbench"
     return (
         f"None of your workspaces has agent access yet. Request it in {where}: account menu, "
-        "Connect an agent, Request agent access. Run `nexus-workbench login` again once it's on."
+        f"Connect an agent, Request agent access. Run `{again}` again once it's on."
     )
 
 
-NO_WORKSPACE_MESSAGE = (
-    "You are not in a Workbench workspace yet. Workbench is invite-only: ask your workspace "
-    "admin for an invite, then run `nexus-workbench login` again."
-)
-DENIED_MESSAGE = (
-    "This sign-in was denied in the browser. Run `nexus-workbench login` to start again."
-)
-EXPIRED_MESSAGE = (
-    "This sign-in ran out of time or was cancelled. Run `nexus-workbench login` to start again."
-)
+def no_workspace_message(again: str = LOGIN_AGAIN) -> str:
+    return (
+        "You are not in a Workbench workspace yet. Workbench is invite-only: ask your "
+        f"workspace admin for an invite, then run `{again}` again."
+    )
 
 
-def expired_while_blocked_message(reason: str, approval_url: str) -> str:
+def denied_message(again: str = LOGIN_AGAIN) -> str:
+    return f"This sign-in was denied in the browser. Run `{again}` to start again."
+
+
+def expired_message(again: str = LOGIN_AGAIN) -> str:
+    return f"This sign-in ran out of time or was cancelled. Run `{again}` to start again."
+
+
+def expired_while_blocked_message(reason: str, approval_url: str, again: str = LOGIN_AGAIN) -> str:
     """The expiry sentence when the page was showing a "cannot approve" reason at the end."""
     if reason == "no_agent_access":
         home = workbench_home(approval_url)
@@ -131,12 +145,12 @@ def expired_while_blocked_message(reason: str, approval_url: str) -> str:
         return (
             "This sign-in ran out of time while the page said none of your workspaces has "
             f"agent access yet. Request it in {where}: account menu, Connect an agent, "
-            "Request agent access. Run `nexus-workbench login` again once it's on."
+            f"Request agent access. Run `{again}` again once it's on."
         )
     return (
         "This sign-in ran out of time while the page said you are not in a Workbench "
         "workspace yet. Ask your workspace admin for an invite, then run "
-        "`nexus-workbench login` again."
+        f"`{again}` again."
     )
 
 
@@ -184,14 +198,17 @@ def device_name() -> str:
     return name
 
 
-def sign_in_failure(exc: WorkbenchError) -> LoginFailed:
-    """The sentence a person sees when the server refuses a sign-in step."""
+def sign_in_failure(exc: WorkbenchError, again: str = LOGIN_AGAIN) -> LoginFailed:
+    """The sentence a person sees when the server refuses a sign-in step.
+
+    ``again`` is the command that asks for the same scopes.
+    """
     if isinstance(exc, LoginExpired):
-        return LoginFailed(EXPIRED_MESSAGE)
+        return LoginFailed(expired_message(again))
     if isinstance(exc, Forbidden):
         return LoginFailed(
             "Workbench refused this sign-in: you may no longer be a member of that workspace, "
-            "or it is closed. Ask the workspace owner, then run `nexus-workbench login` again."
+            f"or it is closed. Ask the workspace owner, then run `{again}` again."
         )
     if isinstance(exc, RateLimited):
         if exc.retry_after is not None:
@@ -201,8 +218,7 @@ def sign_in_failure(exc: WorkbenchError) -> LoginFailed:
         else:
             wait = "a minute"
         return LoginFailed(
-            f"Too many sign-in requests to Workbench. Try again in {wait} "
-            "with `nexus-workbench login`."
+            f"Too many sign-in requests to Workbench. Try again in {wait} with `{again}`."
         )
     if isinstance(exc, WriteAccessRequired):
         return LoginFailed(
@@ -211,7 +227,8 @@ def sign_in_failure(exc: WorkbenchError) -> LoginFailed:
             "example `nexus-workbench login --scope detail`."
         )
     # Token limit, early access, network and the rest already read as one clear sentence.
-    return LoginFailed(str(exc))
+    # A hint that names a bare login (the token limit's) names the scoped one instead.
+    return LoginFailed(str(exc).replace(f"`{LOGIN_AGAIN}`", f"`{again}`"))
 
 
 @dataclass
@@ -255,7 +272,7 @@ def read_token(io: LoginIO) -> str:
             raw = io.stdin.read()
     except (EOFError, KeyboardInterrupt):
         io.say()
-        raise LoginCancelled(CANCELLED_MESSAGE) from None
+        raise LoginCancelled(cancelled_message()) from None
     token = (raw or "").strip()
     if not token:
         raise LoginCancelled(
@@ -346,12 +363,13 @@ def login_with_browser(
     could not be bound, or the server refused the field) the flow is the typed one alone.
     """
     requested = sc.normalise(scopes)
+    again = sc.login_command(requested)
     listener = _bind_listener()
     race: _Race | None = None
     try:
-        session, listener = _start(client, requested, listener)
+        session, listener = _start(client, requested, listener, again)
         if listener is not None:
-            race = _Race(io)
+            race = _Race(io, again)
             listener.serve(session["sessionId"], race.browser_code)
         url = session["approvalUrl"]
         io.say(f"Asking for scopes: {sc.describe(requested)}")
@@ -362,11 +380,16 @@ def login_with_browser(
         # The URL is printed above, so a browser that does not open is not an error.
         with contextlib.suppress(Exception):
             io.open_browser(url)
-        io.say(APPROVE_PROMPT)
+        io.say(approve_prompt(again))
         _wait_for_approval(
-            client, io, session, url, delivered=race.has_browser_code if race else None
+            client,
+            io,
+            session,
+            url,
+            delivered=race.has_browser_code if race else None,
+            again=again,
         )
-        data, from_browser = _read_and_exchange(client, io, session, race)
+        data, from_browser = _read_and_exchange(client, io, session, race, again)
     finally:
         if race is not None:
             race.end()
@@ -403,7 +426,10 @@ def _bind_listener() -> loopback.Listener | None:
 
 
 def _start(
-    client: WorkbenchClient, requested: tuple[str, ...], listener: loopback.Listener | None
+    client: WorkbenchClient,
+    requested: tuple[str, ...],
+    listener: loopback.Listener | None,
+    again: str = LOGIN_AGAIN,
 ) -> tuple[dict[str, Any], loopback.Listener | None]:
     """``start``, with ``loopback`` when there is a listener.
 
@@ -426,7 +452,7 @@ def _start(
     except LoginNotAvailable:
         raise
     except WorkbenchError as exc:
-        raise sign_in_failure(exc) from None
+        raise sign_in_failure(exc, again) from None
     return session, listener
 
 
@@ -453,8 +479,9 @@ class _Race:
     it worked.
     """
 
-    def __init__(self, io: LoginIO) -> None:
+    def __init__(self, io: LoginIO, again: str = LOGIN_AGAIN) -> None:
         self._io = io
+        self._again = again
         self._events: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._ended = threading.Event()
         self._prompting = False
@@ -484,7 +511,7 @@ class _Race:
             threading.Thread(target=self._ask, name="nexus-login-prompt", daemon=True).start()
         while True:
             if time.monotonic() > self.deadline:
-                raise LoginFailed(EXPIRED_MESSAGE)
+                raise LoginFailed(expired_message(self._again))
             try:
                 kind, value = self._events.get(timeout=EVENT_POLL_SECONDS)
             except queue.Empty:
@@ -520,7 +547,11 @@ class _Race:
 
 
 def _read_and_exchange(
-    client: WorkbenchClient, io: LoginIO, session: dict[str, Any], race: _Race | None
+    client: WorkbenchClient,
+    io: LoginIO,
+    session: dict[str, Any],
+    race: _Race | None,
+    again: str = LOGIN_AGAIN,
 ) -> tuple[dict[str, Any], bool]:
     """Read codes (typed, or from the browser through ``race``) until one is exchanged.
 
@@ -537,16 +568,16 @@ def _read_and_exchange(
                 raw = io.prompt("Code: ")
             except (EOFError, KeyboardInterrupt):
                 io.say()
-                raise LoginCancelled(CANCELLED_MESSAGE) from None
+                raise LoginCancelled(cancelled_message(again)) from None
         else:
             try:
                 kind, value = race.next_event()
             except KeyboardInterrupt:
                 io.say()
-                raise LoginCancelled(CANCELLED_MESSAGE) from None
+                raise LoginCancelled(cancelled_message(again)) from None
             if kind == "cancel":
                 io.say()
-                raise LoginCancelled(CANCELLED_MESSAGE)
+                raise LoginCancelled(cancelled_message(again))
             if kind == "error":
                 raise value
             if kind == "browser":
@@ -574,20 +605,18 @@ def _read_and_exchange(
                 browser.answer(False)
                 if race is not None and race.prompting:
                     io.say()
-                raise sign_in_failure(exc) from None
+                raise sign_in_failure(exc, again) from None
             browser.answer(True)
             if race is not None and race.prompting:
                 io.say()  # end the "Code: " line the prompt left open
             return data, True
         if not code:
-            raise LoginCancelled(CANCELLED_MESSAGE)
+            raise LoginCancelled(cancelled_message(again))
         problem = code_problem(code)
         if problem:
             local_retries += 1
             if local_retries > MAX_LOCAL_RETRIES:
-                raise LoginFailed(
-                    "Too many unreadable codes. Run `nexus-workbench login` to start again."
-                )
+                raise LoginFailed(f"Too many unreadable codes. Run `{again}` to start again.")
             print(problem, file=io.err)
             continue
         try:
@@ -599,8 +628,7 @@ def _read_and_exchange(
             if exc.attempts_left is not None and exc.attempts_left <= 0:
                 # The CLI's own sentence ends the sign-in; the server's would repeat it.
                 raise LoginFailed(
-                    "That code is not right. No attempts are left. "
-                    "Run `nexus-workbench login` to start again."
+                    f"That code is not right. No attempts are left. Run `{again}` to start again."
                 ) from None
             print(str(exc), file=io.err)
             continue
@@ -611,8 +639,7 @@ def _read_and_exchange(
             pending_replies += 1
             if pending_replies >= MAX_PENDING_REPLIES:
                 raise LoginFailed(
-                    "This computer was not approved in the browser. "
-                    "Run `nexus-workbench login` to start again."
+                    f"This computer was not approved in the browser. Run `{again}` to start again."
                 ) from None
             print(
                 "Approve this computer in your browser first, then type the code shown there.",
@@ -622,16 +649,16 @@ def _read_and_exchange(
         except LoginNotAvailable:
             raise
         except WorkbenchError as exc:
-            raise sign_in_failure(exc) from None
+            raise sign_in_failure(exc, again) from None
         return data, False
 
 
-def _blocked_message(reason: str | None, url: str) -> str | None:
+def _blocked_message(reason: str | None, url: str, again: str = LOGIN_AGAIN) -> str | None:
     """What a known "cannot approve" reason means, or None for no reason or an unknown one."""
     if reason == "no_agent_access":
-        return no_agent_access_message(url)
+        return no_agent_access_message(url, again)
     if reason == "no_workspace":
-        return NO_WORKSPACE_MESSAGE
+        return no_workspace_message(again)
     return None
 
 
@@ -642,6 +669,7 @@ def _wait_for_approval(
     url: str,
     *,
     delivered: Callable[[], bool] | None = None,
+    again: str = LOGIN_AGAIN,
 ) -> None:
     """Poll ``status`` until the person approves, then return so the code can be typed.
 
@@ -661,8 +689,8 @@ def _wait_for_approval(
 
     def expired() -> LoginFailed:
         if showing is not None:
-            return LoginFailed(expired_while_blocked_message(showing, url))
-        return LoginFailed(EXPIRED_MESSAGE)
+            return LoginFailed(expired_while_blocked_message(showing, url, again))
+        return LoginFailed(expired_message(again))
 
     try:
         for _ in range(MAX_POLLS):
@@ -684,7 +712,7 @@ def _wait_for_approval(
             except LoginExpired:
                 raise expired() from None
             except WorkbenchError as exc:
-                raise sign_in_failure(exc) from None
+                raise sign_in_failure(exc, again) from None
             network_failures = 0
             status, reason = state["status"], state["reason"]
             if status == "approved":
@@ -692,10 +720,10 @@ def _wait_for_approval(
                     io.say("Approved.")
                 return
             if status == "denied":
-                raise LoginFailed(DENIED_MESSAGE)
+                raise LoginFailed(denied_message(again))
             if status in ("expired", "used"):
                 raise expired()
-            message = _blocked_message(reason, url) if status == "pending" else None
+            message = _blocked_message(reason, url, again) if status == "pending" else None
             showing = reason if message is not None else None
             if message is not None and reason != shown:
                 shown = reason
@@ -708,7 +736,7 @@ def _wait_for_approval(
             io.sleep(POLL_INTERVAL)
     except KeyboardInterrupt:
         io.say()
-        raise LoginCancelled(CANCELLED_MESSAGE) from None
+        raise LoginCancelled(cancelled_message(again)) from None
     raise expired()
 
 

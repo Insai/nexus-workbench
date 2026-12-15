@@ -674,9 +674,10 @@ def build_parser() -> argparse.ArgumentParser:
         "login",
         "sign in to Workbench",
         "Sign in to Workbench. It opens Workbench in your browser: approve this computer there, "
-        "then type the code it shows. With --token, paste a token made on the Connect an agent "
-        "page instead. The token is saved only on this computer, with its scopes. --scope asks "
-        "for more than reading; the approver may give fewer.",
+        "and the terminal signs in by itself, or type the code if the page shows one. With "
+        "--token, paste a token made on the Connect an agent page instead. The token is saved "
+        "only on this computer, with its scopes. --scope asks for more than reading; the "
+        "approver may give fewer.",
         epilog=(
             "scopes (read is always included):\n"
             + "".join(f"  {name:<15} {sc.MEANING[name]}\n" for name in sc.ALL)
