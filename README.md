@@ -76,17 +76,22 @@ same three are also MCP prompts (`qc_edf_file`, `scorer_agreement`,
    (or `$CLAUDE_CONFIG_DIR/skills/` and `$CODEX_HOME/skills/`). Each skill folder it
    writes holds a `.nexus-workbench` marker file. A skill folder that is already there
    and has no marker is left alone.
-4. Signs you in to Workbench, unless you are signed in already. If no sign-in is
-   finished (you cancel, or there is no input), this step is skipped, `setup` still
-   exits 0, and it tells you what to try next.
+4. Signs you in to Workbench once, with the scopes the agent review flow needs: `read`,
+   `detail`, `marks:write` and `tasks:write`. On the approve page you can untick any of
+   them except `read`; in a workspace without agent writes the write scopes show as off.
+   If the token comes back with fewer scopes, `setup` says in one sentence what the agent
+   cannot do. That is not an error. If you are signed in already with fewer scopes, it
+   offers to sign you in again (only in a terminal). If no sign-in is finished (you
+   cancel, or there is no input), this step is skipped, `setup` still exits 0, and it
+   tells you what to try next.
 
 Options: `--agent claude|codex|all`, `--no-login`, `--dry-run` (print every
-command and file write, change nothing), `--yes` (do not ask first). Running
-`setup` again changes nothing that is already in place.
+command and file write, change nothing). Running `setup` again changes nothing that
+is already in place.
 
-`setup` asks before it changes anything. When standard input is not a terminal
-(an agent or CI runs it), there is no one to ask, so it goes ahead as if you
-had passed `--yes`, and prints one line saying so.
+Running `setup` is the go-ahead: it prints one line saying what it will do, then starts.
+It does not ask first. `--yes` is still accepted, so old scripts keep working, and does
+nothing. `nexus-workbench login` without `--scope` still asks for `read` only.
 
 A new MCP server shows up in a new agent session. Restart Claude Code or Codex after
 `setup`.

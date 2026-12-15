@@ -40,8 +40,10 @@ Only the latest release gets security fixes. Update with
 - **No telemetry.** The package collects no usage data, crash reports or analytics.
 - **Your agent's config.** `setup` registers the MCP server with `claude mcp add` and
   `codex mcp add`, and copies skill folders (each marked with a `.nexus-workbench` file)
-  into the agent's skills folder. It asks before it changes anything when run in a
-  terminal.
+  into the agent's skills folder. Running `setup` is the go-ahead: it prints one line
+  saying what it will do, then starts without asking. `--dry-run` shows every change and
+  makes none. It signs in once asking for `read`, `detail`, `marks:write` and
+  `tasks:write`; the approve page lets you untick any but `read`.
 
 ## Tokens
 

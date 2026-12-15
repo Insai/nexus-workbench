@@ -589,12 +589,13 @@ def cmd_setup(args: argparse.Namespace) -> int:
         agent=args.agent, no_login=args.no_login, dry_run=args.dry_run, yes=args.yes
     )
 
-    def login(client: WorkbenchClient) -> int:
+    def login(client: WorkbenchClient, scopes: tuple[str, ...]) -> int:
         return do_login(
             client,
             token_prompt=False,
             use_keyring=auth.keyring_requested(),
             cancelled=setup_cmd.LOGIN_SKIPPED,
+            scopes=scopes,
         )
 
     return setup_cmd.run_setup(options, login=login)
@@ -642,8 +643,10 @@ def build_parser() -> argparse.ArgumentParser:
         "setup",
         "add Workbench to Claude Code and Codex (start here)",
         "Install nexus-workbench as a uv tool, register the MCP server `nexus` with Claude "
-        "Code and Codex, copy the skills, and sign in. It asks before it changes anything, and "
-        "running it again changes nothing that is already in place.",
+        "Code and Codex, copy the skills, and sign in once with the scopes the review flow needs "
+        "(read, detail, marks:write, tasks:write; you can untick any but read on the approve "
+        "page). Running setup is the go-ahead: it does not ask first. Running it again changes "
+        "nothing that is already in place.",
         epilog=(
             "examples:\n"
             "  uvx nexus-workbench setup             everything, for both agents\n"
@@ -662,7 +665,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--no-login", action="store_true", help="do not sign in")
     p.add_argument("--dry-run", action="store_true", help="print what would happen, change nothing")
-    p.add_argument("--yes", "-y", action="store_true", help="do not ask before making changes")
+    p.add_argument(
+        "--yes", "-y", action="store_true", help="accepted for old scripts; setup no longer asks"
+    )
     p.set_defaults(func=cmd_setup)
 
     p = add(
