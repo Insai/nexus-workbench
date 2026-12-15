@@ -36,8 +36,8 @@ tool the researcher needs is missing, the token lacks its scope; see Scopes.
 
 - Never ask the researcher to paste a token into the chat, and never write a token into a
   file, a command-line argument, a commit or a log. The researcher runs
-  `nexus-workbench login` in their own terminal and approves it in the browser. With a
-  token, they run `nexus-workbench login --token` and type or paste it at its prompt, or
+  `nexus-workbench login --scope detail --scope marks:write --scope tasks:write` in
+  their own terminal and approves it in the browser. With a token, they run `nexus-workbench login --token` and type or paste it at its prompt, or
   pipe it in from a file they control.
 - If a token appears in the chat anyway, do not repeat it and do not use it. Ask the
   researcher to revoke it on the Connect an agent page and make a new one.
@@ -66,9 +66,18 @@ tool the researcher needs is missing, the token lacks its scope; see Scopes.
    Running it again changes nothing that is already in place.
    Do not run `setup` yourself unless the researcher asks you to. It does not ask for
    confirmation, and it changes their Claude Code and Codex configuration.
-3. Ask the researcher to run `nexus-workbench login` in their own terminal. It opens
-   Workbench in the browser. They approve this computer there, then type the code it
-   shows (8 characters, like ABCD-EFGH) into the terminal. The token it makes lasts 90
+3. Only if setup did not sign them in (they used `--no-login`, or gave no token), ask
+   the researcher to run, in their own terminal, the sign-in that asks for the same
+   review-flow scopes as setup:
+
+   ```sh
+   nexus-workbench login --scope detail --scope marks:write --scope tasks:write
+   ```
+
+   Do not ask for a bare `login` after setup: it asks for read only and replaces the
+   token setup saved. The command opens Workbench in the browser. They approve this
+   computer there, then type the code it shows (8 characters, like ABCD-EFGH) into the
+   terminal. The token it makes lasts 90
    days and is saved only on their computer. If the browser flow is not available, or
    they prefer a token: they make one on the Connect an agent page in Workbench (account
    menu), then run `nexus-workbench login --token` and paste it at the prompt.
@@ -147,8 +156,8 @@ the wording can change between versions.
 
 | The message says | What it means | What to do |
 |---|---|---|
-| "Not signed in" | No saved token on this computer. | Ask the researcher to run `nexus-workbench login` in their terminal. |
-| "Workbench did not accept your token" | Token mistyped, unknown or revoked. | The researcher runs `nexus-workbench login` again. |
+| "Not signed in" | No saved token on this computer. | Ask the researcher to run `nexus-workbench login --scope detail --scope marks:write --scope tasks:write` in their terminal. |
+| "Workbench did not accept your token" | Token mistyped, unknown or revoked. | The researcher runs `nexus-workbench login --scope detail --scope marks:write --scope tasks:write` again. |
 | "Your Workbench token has expired" | The token is past its expiry. | Same as above. Tokens last 90 days by default. |
 | "This token can no longer read the workspace" | They left the workspace, it is closed, or the token is older than their current membership. | Stop. The researcher asks the workspace owner, then makes a new token. |
 | "Agent access is not on for this workspace yet" | Agent access is off for this workspace. | See Early access. Stop. |

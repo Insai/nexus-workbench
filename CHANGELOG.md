@@ -28,6 +28,9 @@ All notable changes to this package are listed here. The format follows
 - When `setup` finds a saved token without a review-flow scope, it offers to sign in again
   instead of saying "already signed in". With no terminal it does not ask: it says what the
   token cannot do and which `login` command asks for the rest.
+- After `setup --no-login`, or when no token was given, setup and the connect-workbench
+  skill name the `login` command with the review-flow scopes, not a bare `login`, which
+  would ask for `read` only and replace the token setup saved.
 - `nexus-workbench login` waits for you to approve in the browser, then asks for the code.
   When the page says none of your workspaces has agent access yet, or you are not in a
   workspace yet, it explains (again only if the reason changes) and keeps waiting until

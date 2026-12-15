@@ -686,7 +686,9 @@ def run_setup(
             else:
                 signed_in = True
                 summary.append("Signed in to Workbench")
-                after, _ = _stored(client.api_base)
+                after, reread = _stored(client.api_base)
+                if reread:
+                    print(f"  {reread}", file=err)
                 narrower = missing_review_scopes(after.scopes if after else None)
                 if narrower:
                     runner.say(f"  {cannot_sentence(narrower)}")
@@ -711,5 +713,7 @@ def run_setup(
                 "Next: try the local tools, no account needed. Run `nexus-workbench sample`, "
                 f"then open {first} and ask: '{LOCAL_PROMPT}'"
             )
-            runner.say("For the workspace tools, run `nexus-workbench login` to sign in.")
+            runner.say(
+                f"For the workspace tools, run `{sc.login_command(REVIEW_SCOPES)}` to sign in."
+            )
     return 1 if failed else 0

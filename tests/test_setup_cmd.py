@@ -177,6 +177,12 @@ def run(
     return code, out.getvalue(), err.getvalue()
 
 
+#: The sign-in setup recommends: the review-flow scopes. A bare `login` asks for read only
+#: and replaces the saved token, so neither setup nor the skill may recommend it.
+BARE_LOGIN = "`nexus-workbench login`"
+REVIEW_LOGIN = setup_cmd.sc.login_command(setup_cmd.REVIEW_SCOPES)
+
+
 def persistent_command() -> str:
     return setup_cmd.running_entry_point()[0]
 
@@ -244,7 +250,7 @@ def test_persistent_install_registers_absolute_path(env: Env) -> None:
     assert codex_entry["command"] == command and codex_entry["args"] == ["mcp"]
     assert not any(c[0] == "uv" and c[1:3] == ["tool", "install"] for c in env.calls())
     assert "no skills packaged" in out
-    assert "run `nexus-workbench login` to sign in" in out
+    assert f"run `{REVIEW_LOGIN}` to sign in" in out
     # Signed out, the last line points at the local tools, which work without a token.
     assert "list my Workbench recordings" not in out
     assert "`nexus-workbench sample`" in out
@@ -564,7 +570,7 @@ def test_no_token_is_a_skipped_step_not_a_failure(env: Env) -> None:
     assert code == 0, err
     assert "did not finish" not in out
     assert "skipped: no token was given" in out
-    assert "run `nexus-workbench login` to sign in" in out
+    assert f"run `{REVIEW_LOGIN}` to sign in" in out
     assert out.rstrip().splitlines()[-2].startswith("Next: try the local tools")
 
 
@@ -830,3 +836,44 @@ def test_cli_setup_entry(env: Env, monkeypatch: pytest.MonkeyPatch, capsys) -> N
     assert cli.main(["setup", "--agent", "codex", "--no-login", "--dry-run"]) == 0
     assert "codex mcp add nexus" in capsys.readouterr().out
     assert env.changing_calls() == []
+
+
+# -- no bare login after setup -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "hint"),
+    [
+        ({"no_login": True}, True),
+        ({"no_login": False, "login": lambda client, scopes: setup_cmd.LOGIN_SKIPPED}, True),
+        ({"no_login": False, "dry_run": True}, True),
+        ({"no_login": False, "login": _login_granting(["read", "detail"])}, False),
+    ],
+    ids=["no-login", "no-token", "dry-run", "narrowed"],
+)
+def test_setup_hints_never_recommend_a_bare_login(
+    env: Env, kwargs: dict[str, Any], hint: bool
+) -> None:
+    env.add("claude", FAKE_CLAUDE)
+    code, out, err = run(agent="claude", **kwargs)
+    assert code == 0, err
+    assert "nexus-workbench login`" not in out + err
+    assert (REVIEW_LOGIN in out) is hint
+
+
+def test_connect_skill_never_recommends_a_bare_login() -> None:
+    skill = Path(__file__).resolve().parents[1] / "skills" / "connect-workbench" / "SKILL.md"
+    text = skill.read_text()
+    assert BARE_LOGIN not in text
+    assert REVIEW_LOGIN in text
+
+
+def test_unreadable_token_after_login_is_reported(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.add("claude", FAKE_CLAUDE)
+    answers = iter([(None, None), (None, "could not read the saved token")])
+    monkeypatch.setattr(setup_cmd, "_stored", lambda api_base: next(answers))
+    code, out, err = run(agent="claude", no_login=False, login=lambda client, scopes: 0)
+    assert code == 0, err
+    assert "could not read the saved token" in err
