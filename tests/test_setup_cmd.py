@@ -169,12 +169,18 @@ def run(
     out, err = io.StringIO(), io.StringIO()
     code = setup_cmd.run_setup(
         setup_cmd.SetupOptions(agent=agent, no_login=no_login, dry_run=dry_run, yes=True),
-        login=login or (lambda client: pytest.fail("login should not run")),
+        login=login or (lambda client, scopes: pytest.fail("login should not run")),
         out=out,
         err=err,
         prefix=prefix or sys.prefix,
     )
     return code, out.getvalue(), err.getvalue()
+
+
+#: The sign-in setup recommends: the review-flow scopes. A bare `login` asks for read only
+#: and replaces the saved token, so neither setup nor the skill may recommend it.
+BARE_LOGIN = "`nexus-workbench login`"
+REVIEW_LOGIN = setup_cmd.sc.login_command(setup_cmd.REVIEW_SCOPES)
 
 
 def persistent_command() -> str:
@@ -244,7 +250,7 @@ def test_persistent_install_registers_absolute_path(env: Env) -> None:
     assert codex_entry["command"] == command and codex_entry["args"] == ["mcp"]
     assert not any(c[0] == "uv" and c[1:3] == ["tool", "install"] for c in env.calls())
     assert "no skills packaged" in out
-    assert "run `nexus-workbench login` to sign in" in out
+    assert f"run `{REVIEW_LOGIN}` to sign in" in out
     # Signed out, the last line points at the local tools, which work without a token.
     assert "list my Workbench recordings" not in out
     assert "`nexus-workbench sample`" in out
@@ -535,11 +541,14 @@ def test_login_runs_when_signed_out(env: Env) -> None:
     env.add("claude", FAKE_CLAUDE)
     calls: list[Any] = []
     code, out, _ = run(
-        agent="claude", no_login=False, login=lambda client: calls.append(client) or 0
+        agent="claude",
+        no_login=False,
+        login=lambda client, scopes: calls.append((client, scopes)) or 0,
     )
     assert code == 0
     assert len(calls) == 1
-    assert calls[0].api_base == PRODUCTION_API_BASE
+    assert calls[0][0].api_base == PRODUCTION_API_BASE
+    assert calls[0][1] == setup_cmd.REVIEW_SCOPES
     assert "Signed in to Workbench" in out
     assert "nexus-workbench login" not in out.split("Summary")[1]
     assert "list my Workbench recordings" in out
@@ -548,7 +557,7 @@ def test_login_runs_when_signed_out(env: Env) -> None:
 
 def test_login_failure_makes_setup_fail(env: Env) -> None:
     env.add("claude", FAKE_CLAUDE)
-    code, out, _ = run(agent="claude", no_login=False, login=lambda client: 1)
+    code, out, _ = run(agent="claude", no_login=False, login=lambda client, scopes: 1)
     assert code == 1
     assert "did not finish" in out
 
@@ -556,12 +565,12 @@ def test_login_failure_makes_setup_fail(env: Env) -> None:
 def test_no_token_is_a_skipped_step_not_a_failure(env: Env) -> None:
     env.add("claude", FAKE_CLAUDE)
     code, out, err = run(
-        agent="claude", no_login=False, login=lambda client: setup_cmd.LOGIN_SKIPPED
+        agent="claude", no_login=False, login=lambda client, scopes: setup_cmd.LOGIN_SKIPPED
     )
     assert code == 0, err
     assert "did not finish" not in out
     assert "skipped: no token was given" in out
-    assert "run `nexus-workbench login` to sign in" in out
+    assert f"run `{REVIEW_LOGIN}` to sign in" in out
     assert out.rstrip().splitlines()[-2].startswith("Next: try the local tools")
 
 
@@ -605,7 +614,7 @@ def test_errors_come_after_buffered_output(env: Env) -> None:
 
     code = setup_cmd.run_setup(
         setup_cmd.SetupOptions(agent="claude", no_login=True, yes=True),
-        login=lambda client: pytest.fail("login should not run"),
+        login=lambda client, scopes: pytest.fail("login should not run"),
         out=Buffered(),
         err=Unbuffered(),
         prefix=sys.prefix,
@@ -615,38 +624,193 @@ def test_errors_come_after_buffered_output(env: Env) -> None:
     assert "was not found on this computer" in order[-1]
 
 
-def test_noninteractive_confirm_says_it_went_ahead() -> None:
-    out = io.StringIO()
-    assert setup_cmd._confirm(out, io.StringIO("")) is True
-    assert "without asking" in out.getvalue()
-
-
 class _TTY(io.StringIO):
+    """A terminal that fails the test if anything reads from it."""
+
     def isatty(self) -> bool:
         return True
 
+    def read(self, *args: Any) -> str:
+        pytest.fail("setup read from stdin")
 
-@pytest.mark.parametrize("error", [EOFError, KeyboardInterrupt])
-def test_confirm_cancel_changes_nothing(
-    env: Env, monkeypatch: pytest.MonkeyPatch, error: type[BaseException]
-) -> None:
+    def readline(self, *args: Any) -> str:
+        pytest.fail("setup read from stdin")
+
+
+def test_setup_asks_nothing_before_step_1(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Running setup is the consent: in a terminal, without --yes, nothing is read before the
+    first step. (The old "Continue? [Y/n]" prompt turns this red.)"""
     env.add("claude", FAKE_CLAUDE)
+    asked: list[str] = []
 
-    def cancel(text: str) -> str:
-        raise error
+    def no_input(text: str = "") -> str:
+        asked.append(text)
+        raise EOFError
 
-    monkeypatch.setattr("builtins.input", cancel)
+    monkeypatch.setattr("builtins.input", no_input)
     out, err = io.StringIO(), io.StringIO()
     code = setup_cmd.run_setup(
-        setup_cmd.SetupOptions(agent="claude", no_login=True),
-        login=lambda client: pytest.fail("login should not run"),
+        setup_cmd.SetupOptions(agent="claude", no_login=True, yes=False),
+        login=lambda client, scopes: pytest.fail("login should not run"),
         out=out,
         err=err,
         stdin=_TTY(),
+        prefix=sys.prefix,
     )
-    assert code == 1
-    assert "Setup cancelled. Nothing was changed." in err.getvalue()
+    assert asked == []
+    assert code == 0, err.getvalue()
+    lines = out.getvalue().splitlines()
+    assert lines[0].startswith("Setup adds the Workbench MCP server")
+    assert lines[1] == "1. Install"
+    assert "cancelled" not in err.getvalue()
+
+
+def test_yes_is_still_accepted(env: Env, capsys: pytest.CaptureFixture[str]) -> None:
+    from nexus_workbench import cli
+
+    env.add("claude", FAKE_CLAUDE)
+    assert cli.main(["setup", "--agent", "claude", "--yes", "--no-login", "--dry-run"]) == 0
+    assert cli.main(["setup", "--agent", "claude", "-y", "--no-login", "--dry-run"]) == 0
     assert env.changing_calls() == []
+
+
+def test_cli_setup_signs_in_with_the_review_scopes(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nexus_workbench import cli
+    from nexus_workbench import scopes as sc
+
+    env.add("claude", FAKE_CLAUDE)
+    asked: list[tuple[str, ...]] = []
+
+    def fake_login(client: Any, **kwargs: Any) -> int:
+        asked.append(kwargs["scopes"])
+        return setup_cmd.LOGIN_SKIPPED
+
+    monkeypatch.setattr(cli, "do_login", fake_login)
+    assert cli.main(["setup", "--agent", "claude"]) == 0
+    assert asked == [(sc.READ, sc.DETAIL, sc.MARKS_WRITE, sc.TASKS_WRITE)]
+    assert asked[0] == setup_cmd.REVIEW_SCOPES
+
+
+def test_cli_login_without_scope_still_asks_for_read_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    from nexus_workbench import cli
+    from nexus_workbench import scopes as sc
+
+    asked: list[tuple[str, ...]] = []
+
+    def fake_login(client: Any, **kwargs: Any) -> int:
+        asked.append(kwargs["scopes"])
+        return 0
+
+    monkeypatch.setattr(cli, "do_login", fake_login)
+    assert cli.main(["login"]) == 0
+    assert asked == [(sc.READ,)]
+
+
+def _login_granting(granted: list[str]) -> Any:
+    def login(client: Any, scopes: tuple[str, ...]) -> int:
+        auth.save_token(client.api_base, make_token(), scopes=granted)
+        return 0
+
+    return login
+
+
+def test_narrowed_grant_says_what_the_agent_cannot_do(env: Env) -> None:
+    env.add("claude", FAKE_CLAUDE)
+    code, out, err = run(agent="claude", no_login=False, login=_login_granting(["read", "detail"]))
+    assert code == 0, err
+    assert (
+        "This token cannot propose or withdraw marks or give review tasks: this workspace may "
+        "not take agent writes yet, or they were unticked on the approve page." in out
+    )
+    assert "did not finish" not in out
+    assert "Signed in without: marks:write, tasks:write" in out
+
+
+def test_full_grant_prints_no_cannot_sentence(env: Env) -> None:
+    env.add("claude", FAKE_CLAUDE)
+    code, out, _ = run(
+        agent="claude", no_login=False, login=_login_granting(list(setup_cmd.REVIEW_SCOPES))
+    )
+    assert code == 0
+    assert "cannot" not in out
+
+
+def test_cannot_sentence_without_detail_names_no_write_reason() -> None:
+    assert setup_cmd.cannot_sentence(["detail"]) == (
+        "This token cannot read per-epoch and per-event detail."
+    )
+
+
+def _run_signed_in(
+    env: Env, monkeypatch: pytest.MonkeyPatch, *, answer: str | None, stdin: Any
+) -> tuple[int, str, list[str], list[tuple[str, ...]]]:
+    env.add("claude", FAKE_CLAUDE)
+    auth.save_token(PRODUCTION_API_BASE, make_token(), scopes=["read"])
+    prompts: list[str] = []
+    logins: list[tuple[str, ...]] = []
+
+    def fake_input(text: str = "") -> str:
+        prompts.append(text)
+        if answer is None:
+            pytest.fail("setup asked without a terminal")
+        return answer
+
+    def login(client: Any, scopes: tuple[str, ...]) -> int:
+        logins.append(scopes)
+        return 0
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    out, err = io.StringIO(), io.StringIO()
+    code = setup_cmd.run_setup(
+        setup_cmd.SetupOptions(agent="claude"),
+        login=login,
+        out=out,
+        err=err,
+        stdin=stdin,
+        prefix=sys.prefix,
+    )
+    return code, out.getvalue(), prompts, logins
+
+
+def test_read_only_token_leads_to_a_sign_in_again_offer(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code, out, prompts, logins = _run_signed_in(env, monkeypatch, answer="", stdin=_TTY())
+    assert code == 0
+    assert len(prompts) == 1
+    assert "This token cannot" in prompts[0]
+    assert prompts[0].endswith("Sign in again to ask for it? [Y/n] ")
+    assert logins == [setup_cmd.REVIEW_SCOPES]
+    assert "already signed in" not in out
+
+
+def test_declined_offer_keeps_the_token(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    code, out, prompts, logins = _run_signed_in(env, monkeypatch, answer="n", stdin=_TTY())
+    assert code == 0
+    assert len(prompts) == 1
+    assert logins == []
+    assert "already signed in. This token cannot" in out
+    assert "nexus-workbench login --scope detail --scope marks:write --scope tasks:write" in out
+
+
+def test_no_terminal_skips_the_offer(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    code, out, prompts, logins = _run_signed_in(
+        env, monkeypatch, answer=None, stdin=io.StringIO("")
+    )
+    assert code == 0
+    assert prompts == [] and logins == []
+    assert "already signed in. This token cannot" in out
+
+
+def test_signed_in_with_review_scopes_is_not_offered(env: Env) -> None:
+    env.add("claude", FAKE_CLAUDE)
+    auth.save_token(PRODUCTION_API_BASE, make_token(), scopes=list(setup_cmd.REVIEW_SCOPES))
+    code, out, _ = run(agent="claude", no_login=False)
+    assert code == 0
+    assert "already signed in" in out
+    assert "cannot" not in out
 
 
 def test_config_dir_override_reaches_the_server(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -672,3 +836,44 @@ def test_cli_setup_entry(env: Env, monkeypatch: pytest.MonkeyPatch, capsys) -> N
     assert cli.main(["setup", "--agent", "codex", "--no-login", "--dry-run"]) == 0
     assert "codex mcp add nexus" in capsys.readouterr().out
     assert env.changing_calls() == []
+
+
+# -- no bare login after setup -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "hint"),
+    [
+        ({"no_login": True}, True),
+        ({"no_login": False, "login": lambda client, scopes: setup_cmd.LOGIN_SKIPPED}, True),
+        ({"no_login": False, "dry_run": True}, True),
+        ({"no_login": False, "login": _login_granting(["read", "detail"])}, False),
+    ],
+    ids=["no-login", "no-token", "dry-run", "narrowed"],
+)
+def test_setup_hints_never_recommend_a_bare_login(
+    env: Env, kwargs: dict[str, Any], hint: bool
+) -> None:
+    env.add("claude", FAKE_CLAUDE)
+    code, out, err = run(agent="claude", **kwargs)
+    assert code == 0, err
+    assert "nexus-workbench login`" not in out + err
+    assert (REVIEW_LOGIN in out) is hint
+
+
+def test_connect_skill_never_recommends_a_bare_login() -> None:
+    skill = Path(__file__).resolve().parents[1] / "skills" / "connect-workbench" / "SKILL.md"
+    text = skill.read_text()
+    assert BARE_LOGIN not in text
+    assert REVIEW_LOGIN in text
+
+
+def test_unreadable_token_after_login_is_reported(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env.add("claude", FAKE_CLAUDE)
+    answers = iter([(None, None), (None, "could not read the saved token")])
+    monkeypatch.setattr(setup_cmd, "_stored", lambda api_base: next(answers))
+    code, out, err = run(agent="claude", no_login=False, login=lambda client, scopes: 0)
+    assert code == 0, err
+    assert "could not read the saved token" in err
