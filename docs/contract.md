@@ -448,9 +448,15 @@ exchanged. The page treats any 2xx as success and then hides the code; on
 anything else it shows the code.
 
 Known gap: another program on the computer could answer on that port and
-make the page say "Signed in". `proof` is there so a later page change can
-check that it reached the terminal that made `state`; the page does not
-check it yet.
+make the page say "Signed in". `proof` as built does not close this gap and
+does not authenticate the listener: the page sends `state` (the HMAC key) and
+`sessionId` (the message) in the request body, so any program answering on
+the port can compute the same `proof`. A page that checked it would gain
+nothing. Closing the gap needs a change across the server, the page and the
+CLI: the page sends `HMAC(state, "page" | sessionId)` instead of the raw
+`state`, and the listener answers `HMAC(state, "cli" | sessionId)`, so
+`state` never reaches the port. That is tracked as INS-4724; until
+it lands, the wire format above stands and the page does not check `proof`.
 
 A server from before this field ignored it. A client that gets
 `invalid_argument` for a `start` with `loopback` may try `start` once more

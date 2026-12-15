@@ -80,12 +80,33 @@ def expected_proof(state: str, session_id: str) -> str:
     return base64.urlsafe_b64encode(mac).rstrip(b"=").decode()
 
 
+#: Seconds a test waits for the simulated page to finish before it fails.
+PAGE_JOIN_TIMEOUT = 15.0
+
+
+class PageRun:
+    """The simulated approval page: its thread and whatever it raised."""
+
+    def __init__(self) -> None:
+        self.errors: list[BaseException] = []
+        self.threads: list[threading.Thread] = []
+
+    def join(self) -> None:
+        """Wait for the page to finish, so its reply and errors are complete; fail the test
+        if it does not finish in time."""
+        assert self.threads, "the approval page was never opened"
+        for thread in self.threads:
+            thread.join(PAGE_JOIN_TIMEOUT)
+            assert not thread.is_alive(), "the approval page did not finish in time"
+
+
 def page_on_open(
     monkeypatch: pytest.MonkeyPatch, api: FakeAPI, page: Callable[[str, int, str, str], None]
-) -> list[BaseException]:
+) -> PageRun:
     """When the CLI opens the approval URL, run ``page(url, port, state, code)`` on a thread
-    as the approval page would: the person approves, then the page posts to the listener."""
-    errors: list[BaseException] = []
+    as the approval page would: the person approves, then the page posts to the listener.
+    Call ``join()`` on the result before reading anything the page recorded."""
+    run_info = PageRun()
 
     def open_url(url: str) -> bool:
         loop = start_body(api)["loopback"]
@@ -95,13 +116,15 @@ def page_on_open(
                 code = api.approve(url)
                 page(url, loop["port"], loop["state"], code)
             except BaseException as exc:  # noqa: BLE001 - reported by the test
-                errors.append(exc)
+                run_info.errors.append(exc)
 
-        threading.Thread(target=run, daemon=True).start()
+        thread = threading.Thread(target=run, daemon=True)
+        run_info.threads.append(thread)
+        thread.start()
         return True
 
     monkeypatch.setattr("webbrowser.open", open_url)
-    return errors
+    return run_info
 
 
 def session_id_of(url: str) -> str:
@@ -199,10 +222,11 @@ def test_login_sends_loopback_and_signs_in_from_the_browser(
     def page(url: str, port: int, state: str, code: str) -> None:
         replies.append(callback(port, sessionId=session_id_of(url), state=state, code=code))
 
-    errors = page_on_open(monkeypatch, api, page)
+    page_run = page_on_open(monkeypatch, api, page)
     monkeypatch.setattr("builtins.input", silent_person)
     assert cli.main(["login"]) == 0
-    assert errors == []
+    page_run.join()
+    assert page_run.errors == []
     loop = start_body(api)["loopback"]
     assert set(loop) == {"port", "state"} and len(loop["state"]) == 43
     out = capsys.readouterr().out
@@ -235,10 +259,11 @@ def test_wrong_state_or_session_is_refused_without_an_exchange(
         reply = callback(port, sessionId=sid, state=state, code=code)
         replies.append(("right", reply.status_code, len(exchanges(api))))
 
-    errors = page_on_open(monkeypatch, api, page)
+    page_run = page_on_open(monkeypatch, api, page)
     monkeypatch.setattr("builtins.input", silent_person)
     assert cli.main(["login"]) == 0
-    assert errors == []
+    page_run.join()
+    assert page_run.errors == []
     assert replies == [
         ("state", 400, 0),
         ("session", 400, 0),

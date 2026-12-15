@@ -11,11 +11,15 @@ A valid request is handed to the login flow through ``on_code``, which exchanges
 exactly as a typed one and returns whether that worked. The page then gets 200 and
 ``{"ok": true, "proof": base64url(HMAC-SHA256(key=state, msg=sessionId))}``.
 
-Known gap, for a later portal change: any program on this computer could answer on the
-port, and today the page believes any 2xx and says "Signed in". The proof is there so the
-page can check that it reached the terminal that made ``state``. The page cannot check it
-yet, since it does not hold ``state`` until ``approve`` hands it over, and then only to
-send it; verifying it is the follow-up.
+Known gap: any program on this computer could answer on the port, and today the page
+believes any 2xx and says "Signed in". The proof as built does not close this gap and does
+not authenticate the listener: the page sends ``state`` (the HMAC key) and ``sessionId``
+(the message) in the request body, so whatever program answers on the port can compute the
+same proof. A page-side check of this proof would add nothing. Closing the gap needs a
+change across the server, the page and this CLI: the page sends
+``HMAC(state, "page" | sessionId)`` instead of the raw ``state``, and the listener answers
+``HMAC(state, "cli" | sessionId)``, so ``state`` never travels to the port. That is a
+follow-up (INS-4724); this module keeps today's wire format, which the page is built against.
 """
 
 from __future__ import annotations
