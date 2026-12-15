@@ -76,9 +76,9 @@ tool the researcher needs is missing, the token lacks its scope; see Scopes.
 
    Do not ask for a bare `login` after setup: it asks for read only and replaces the
    token setup saved. The command opens Workbench in the browser. They approve this
-   computer there, then type the code it shows (8 characters, like ABCD-EFGH) into the
-   terminal. The token it makes lasts 90
-   days and is saved only on their computer. If the browser flow is not available, or
+   computer there, and the terminal signs in by itself. If the page shows a code instead
+   (8 characters, like ABCD-EFGH), they type it into the terminal. The token it makes lasts
+   90 days and is saved only on their computer. If the browser flow is not available, or
    they prefer a token: they make one on the Connect an agent page in Workbench (account
    menu), then run `nexus-workbench login --token` and paste it at the prompt.
 4. Ask the researcher to run `nexus-workbench doctor`. It checks the install, the sign-in
@@ -129,8 +129,8 @@ Use a write tool only when the researcher asks for that write.
 - `request_analysis` is checked exactly as the uploader's Analyse would be, but for now it
   starts nothing: it answers that starting an analysis from an agent is not available
   yet. Ask the researcher to press Analyse on the recording page. It can never re-analyse.
-- Write scopes can be approved at sign-in only where `agentWrite` is on; elsewhere the
-  approval page refuses them and the researcher signs in again without them.
+- In a workspace without agent writes (`agentWrite` off), the approval page leaves the
+  write scopes off at sign-in and the sign-in goes ahead with reading only.
 - Every write that changes something leaves one row in the workspace's audit log,
   attributed to the researcher "via agent" with the token id and counts, never a mark's
   text.

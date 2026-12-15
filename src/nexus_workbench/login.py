@@ -58,8 +58,8 @@ SESSION_SECONDS = 600.0
 EVENT_POLL_SECONDS = 0.25
 #: Printed when a sign-in asks for a write scope (contract 7.9).
 WRITE_SCOPES_NOTE = (
-    "Write scopes can be approved only in a workspace where Insai has switched agent writes "
-    "on. Elsewhere the approval page refuses them; sign in again without them."
+    "In a workspace without agent writes, the approve page leaves the write scopes off and "
+    "the sign-in goes ahead with reading only."
 )
 
 
@@ -73,12 +73,20 @@ class LoginCancelled(LoginFailed):
 
 
 CANCELLED_MESSAGE = "Sign-in was cancelled. Run `nexus-workbench login` to start again."
-APPROVE_PROMPT = (
-    "After you approve, Workbench shows a code like ABCD-EFGH. If it says none of your "
-    "workspaces has agent access yet, request it on that page and run "
-    "`nexus-workbench login` again once it's on."
-)
-WAITING_MESSAGE = "Waiting for you to approve in the browser..."
+#: The command a bare ``login`` asks the person to run again.
+LOGIN_AGAIN = "nexus-workbench login"
+
+
+def approve_prompt(again: str = LOGIN_AGAIN) -> str:
+    """Printed under the approval link. ``again`` is the command that asks for the same scopes."""
+    return (
+        "After you approve, the terminal signs in by itself. If the page shows a code "
+        "instead, type it here. If the page says none of your workspaces has agent access "
+        f"yet, request it there and run `{again}` once it's on."
+    )
+
+
+WAITING_MESSAGE = "Waiting for you to approve in the browser…"
 STILL_WAITING_NOTE = "Still waiting. Switch account and reload the page, or press Ctrl-C to stop."
 STATUS_UNREACHABLE_NOTE = (
     "Could not check the sign-in with Workbench. Approve in the browser, then type the code "
@@ -102,19 +110,22 @@ def workbench_home(approval_url: str) -> str | None:
     return f"https://{parts.netloc}{base}/"
 
 
-def no_agent_access_message(approval_url: str) -> str:
+def no_agent_access_message(approval_url: str, again: str = LOGIN_AGAIN) -> str:
     home = workbench_home(approval_url)
     where = f"Workbench ({home})" if home else "Workbench"
     return (
         f"None of your workspaces has agent access yet. Request it in {where}: account menu, "
-        "Connect an agent, Request agent access. Run `nexus-workbench login` again once it's on."
+        f"Connect an agent, Request agent access. Run `{again}` again once it's on."
     )
 
 
-NO_WORKSPACE_MESSAGE = (
-    "You are not in a Workbench workspace yet. Workbench is invite-only: ask your workspace "
-    "admin for an invite, then run `nexus-workbench login` again."
-)
+def no_workspace_message(again: str = LOGIN_AGAIN) -> str:
+    return (
+        "You are not in a Workbench workspace yet. Workbench is invite-only: ask your "
+        f"workspace admin for an invite, then run `{again}` again."
+    )
+
+
 DENIED_MESSAGE = (
     "This sign-in was denied in the browser. Run `nexus-workbench login` to start again."
 )
@@ -123,7 +134,7 @@ EXPIRED_MESSAGE = (
 )
 
 
-def expired_while_blocked_message(reason: str, approval_url: str) -> str:
+def expired_while_blocked_message(reason: str, approval_url: str, again: str = LOGIN_AGAIN) -> str:
     """The expiry sentence when the page was showing a "cannot approve" reason at the end."""
     if reason == "no_agent_access":
         home = workbench_home(approval_url)
@@ -131,12 +142,12 @@ def expired_while_blocked_message(reason: str, approval_url: str) -> str:
         return (
             "This sign-in ran out of time while the page said none of your workspaces has "
             f"agent access yet. Request it in {where}: account menu, Connect an agent, "
-            "Request agent access. Run `nexus-workbench login` again once it's on."
+            f"Request agent access. Run `{again}` again once it's on."
         )
     return (
         "This sign-in ran out of time while the page said you are not in a Workbench "
         "workspace yet. Ask your workspace admin for an invite, then run "
-        "`nexus-workbench login` again."
+        f"`{again}` again."
     )
 
 
@@ -346,6 +357,7 @@ def login_with_browser(
     could not be bound, or the server refused the field) the flow is the typed one alone.
     """
     requested = sc.normalise(scopes)
+    again = sc.login_command(requested)
     listener = _bind_listener()
     race: _Race | None = None
     try:
@@ -362,9 +374,14 @@ def login_with_browser(
         # The URL is printed above, so a browser that does not open is not an error.
         with contextlib.suppress(Exception):
             io.open_browser(url)
-        io.say(APPROVE_PROMPT)
+        io.say(approve_prompt(again))
         _wait_for_approval(
-            client, io, session, url, delivered=race.has_browser_code if race else None
+            client,
+            io,
+            session,
+            url,
+            delivered=race.has_browser_code if race else None,
+            again=again,
         )
         data, from_browser = _read_and_exchange(client, io, session, race)
     finally:
@@ -626,12 +643,12 @@ def _read_and_exchange(
         return data, False
 
 
-def _blocked_message(reason: str | None, url: str) -> str | None:
+def _blocked_message(reason: str | None, url: str, again: str = LOGIN_AGAIN) -> str | None:
     """What a known "cannot approve" reason means, or None for no reason or an unknown one."""
     if reason == "no_agent_access":
-        return no_agent_access_message(url)
+        return no_agent_access_message(url, again)
     if reason == "no_workspace":
-        return NO_WORKSPACE_MESSAGE
+        return no_workspace_message(again)
     return None
 
 
@@ -642,6 +659,7 @@ def _wait_for_approval(
     url: str,
     *,
     delivered: Callable[[], bool] | None = None,
+    again: str = LOGIN_AGAIN,
 ) -> None:
     """Poll ``status`` until the person approves, then return so the code can be typed.
 
@@ -661,7 +679,7 @@ def _wait_for_approval(
 
     def expired() -> LoginFailed:
         if showing is not None:
-            return LoginFailed(expired_while_blocked_message(showing, url))
+            return LoginFailed(expired_while_blocked_message(showing, url, again))
         return LoginFailed(EXPIRED_MESSAGE)
 
     try:
@@ -695,7 +713,7 @@ def _wait_for_approval(
                 raise LoginFailed(DENIED_MESSAGE)
             if status in ("expired", "used"):
                 raise expired()
-            message = _blocked_message(reason, url) if status == "pending" else None
+            message = _blocked_message(reason, url, again) if status == "pending" else None
             showing = reason if message is not None else None
             if message is not None and reason != shown:
                 shown = reason

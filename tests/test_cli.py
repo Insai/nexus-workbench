@@ -486,7 +486,8 @@ def test_browser_login_waits_for_approval_then_asks_for_the_code(
     monkeypatch.setattr("builtins.input", prompt)
     assert cli.main(["login"]) == 0
     out = capsys.readouterr().out
-    assert out.count("Waiting for you to approve in the browser") == 1
+    assert out.count("Waiting for you to approve in the browser\u2026") == 1
+    assert "..." not in out
     assert "Approved." in out
     assert "none of your workspaces has agent access" in out  # the prompt covers the dead end
     assert prompts == ["Code: "]
@@ -886,6 +887,20 @@ def test_normalize_code() -> None:
     assert "8 characters" in (code_problem("ABC") or "")
     assert "I" in (code_problem("ABCDEFGI") or "")
     assert "0" in (code_problem("ABCDEFG0") or "")
+
+
+def test_approve_prompt_says_the_terminal_signs_in_by_itself() -> None:
+    from nexus_workbench import scopes as sc
+    from nexus_workbench.login import approve_prompt
+    from nexus_workbench.setup_cmd import REVIEW_SCOPES
+
+    text = approve_prompt()
+    assert "After you approve, the terminal signs in by itself." in text
+    assert "If the page shows a code instead, type it here." in text
+    assert "ABCD-EFGH" not in text
+    assert "run `nexus-workbench login` once it's on" in text
+    review = sc.login_command(REVIEW_SCOPES)
+    assert f"run `{review}` once it's on" in approve_prompt(review)
 
 
 # -- whoami / logout / recordings ------------------------------------------------------
