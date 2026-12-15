@@ -4,7 +4,7 @@ All notable changes to this package are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.2.2] – unreleased
+## [0.2.2] - 2026-12-15
 
 ### Added
 
@@ -145,5 +145,6 @@ have switched on agent writes.
   GitHub release gets the changelog section as notes. `scripts/bump_version.py` sets the
   version in all four places it is written.
 
+[0.2.2]: https://github.com/Insai/nexus-workbench/releases/tag/v0.2.2
 [0.2.1]: https://github.com/Insai/nexus-workbench/releases/tag/v0.2.1
 [0.2.0]: https://github.com/Insai/nexus-workbench/releases/tag/v0.2.0
