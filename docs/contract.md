@@ -315,6 +315,14 @@ characters.
 }
 ```
 
+`start` may also carry `"loopback": {"port": <int>, "state": "<43 base64url>"}`
+(INS-4700): a port from 1024 to 65535 on which the terminal listens at
+`127.0.0.1`, and 32 random bytes in base64url without padding that the
+terminal made. Any other key in `loopback`, a port out of range or a state of
+another shape returns 400 `invalid_argument`. A missing or `null` `loopback`
+is the flow without it. The host is never sent: the page always uses
+`127.0.0.1`. See "Loopback hand-off" below.
+
 A session lives 10 minutes. The server builds `approvalUrl`; the client opens
 it and never builds its own. `approvalUrl` may have a path before
 `/cli/login/`. Open it as given.
@@ -407,12 +415,53 @@ ask for the code as a server without `status` would.
   then asks for the code straight away.
 - Poll no more often than every 2 seconds.
 
+#### Loopback hand-off (INS-4700)
+
+With a `loopback` on `start`, the person need not type the code. `approve`
+(section 5.2) then also returns `"loopback": {"port", "state"}`, once, and
+after the person presses Approve the page sends:
+
+`POST http://127.0.0.1:<port>/nexus-callback`, form-encoded `sessionId`,
+`state` and `code`, as a CORS `fetch` without credentials.
+
+The terminal's listener:
+
+- binds `127.0.0.1` only (never `0.0.0.0`), on a port the system picks, before
+  `start`. If it cannot bind, `start` goes without `loopback`;
+- accepts exactly one valid request. A request is valid only when `sessionId`
+  is this sign-in's and `state` matches, both compared in constant time.
+  Anything else gets 400, is not passed to `exchange` (so it spends no code
+  attempt), and the listener keeps waiting;
+- exchanges the code of a valid request exactly as a typed code, then answers
+  200 with `{"ok": true, "proof": "<base64url>"}`, where `proof` is
+  HMAC-SHA256 with the UTF-8 `state` as key over the UTF-8 `sessionId`,
+  base64url without padding. If the exchange fails it answers a non-2xx and
+  the page shows the code to type;
+- echoes the request's `Origin` in `Access-Control-Allow-Origin`, and answers
+  the preflight (`OPTIONS`) with `Access-Control-Allow-Methods: POST`,
+  `Access-Control-Allow-Headers: content-type` and
+  `Access-Control-Allow-Private-Network: true` (Chrome's local-network access);
+- closes on success, on cancel, and when the session ends (10 minutes).
+
+The `Code:` prompt stays open meanwhile; whichever brings a code first is
+exchanged. The page treats any 2xx as success and then hides the code; on
+anything else it shows the code.
+
+Known gap: another program on the computer could answer on that port and
+make the page say "Signed in". `proof` is there so a later page change can
+check that it reached the terminal that made `state`; the page does not
+check it yet.
+
+A server from before this field ignored it. A client that gets
+`invalid_argument` for a `start` with `loopback` may try `start` once more
+without it.
+
 ### 5.2 Callable `workbench_cli_login_review` (signed-in person)
 
 | Action | Arguments | Returns |
 |---|---|---|
 | `get` | `sessionId` | `{"status": "pending"|"approved"|"denied"|"expired"|"used", "deviceName": "…", "createdAt": "…", "expiresAt": "…", "scopes": ["read"], "workspaces": [{"id": "…", "name": "…", "agentAccess": bool, "agentWrite": bool}]}`. Never returns the code. `agentWrite` is the switch in effect: never `true` while `agentAccess` is off (section 7.2). |
-| `approve` | `sessionId`, `workspaceId` | `{"code": "ABCD-EFGH"}`, once. A second `approve` is refused. |
+| `approve` | `sessionId`, `workspaceId` | `{"code": "ABCD-EFGH"}`, once, plus `"loopback": {"port", "state"}` when `start` carried one (section 5.1, loopback hand-off). A second `approve` is refused. |
 | `deny` | `sessionId` | `{"status": "denied"}` |
 
 - `get` on an unknown session returns `{"status": "expired"}`. A session that

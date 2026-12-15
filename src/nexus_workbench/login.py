@@ -5,8 +5,10 @@ from __future__ import annotations
 import contextlib
 import getpass
 import math
+import queue
 import socket
 import sys
+import threading
 import time
 import unicodedata
 import webbrowser
@@ -15,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any, TextIO
 from urllib.parse import urlsplit
 
-from . import auth
+from . import auth, loopback
 from . import scopes as sc
 from .client import (
     CONNECT_PAGE_HINT,
@@ -50,6 +52,10 @@ MAX_STATUS_NETWORK_FAILURES = 3
 #: The longest pause between ``status`` calls after a network failure.
 MAX_NETWORK_BACKOFF = 16.0
 FALLBACK_DEVICE_NAME = "computer"
+#: A sign-in lives 10 minutes (contract 5.1); the listener closes then at the latest.
+SESSION_SECONDS = 600.0
+#: How often the code wait checks the clock while no code has come.
+EVENT_POLL_SECONDS = 0.25
 #: Printed when a sign-in asks for a write scope (contract 7.9).
 WRITE_SCOPES_NOTE = (
     "Write scopes can be approved only in a workspace where Insai has switched agent writes "
@@ -332,35 +338,247 @@ def login_with_browser(
     use_keyring: bool,
     scopes: tuple[str, ...] = (sc.READ,),
 ) -> LoginResult:
-    """Browser approval flow. Raises LoginNotAvailable when the server does not offer it."""
+    """Browser approval flow. Raises LoginNotAvailable when the server does not offer it.
+
+    Before ``start`` a listener is bound on 127.0.0.1 (:mod:`.loopback`), so the approval
+    page can hand the code over and nothing has to be typed. The ``Code:`` prompt stays as
+    the fallback: whichever brings a code first is exchanged. Without a listener (the port
+    could not be bound, or the server refused the field) the flow is the typed one alone.
+    """
     requested = sc.normalise(scopes)
+    listener = _bind_listener()
+    race: _Race | None = None
     try:
-        session = client.cli_login_start(device_name=device_name(), scopes=requested)
+        session, listener = _start(client, requested, listener)
+        if listener is not None:
+            race = _Race(io)
+            listener.serve(session["sessionId"], race.browser_code)
+        url = session["approvalUrl"]
+        io.say(f"Asking for scopes: {sc.describe(requested)}")
+        if sc.WRITE & set(requested):
+            io.say(WRITE_SCOPES_NOTE)
+        io.say("To sign in, approve this computer in Workbench:")
+        io.say(f"  {url}")
+        # The URL is printed above, so a browser that does not open is not an error.
+        with contextlib.suppress(Exception):
+            io.open_browser(url)
+        io.say(APPROVE_PROMPT)
+        _wait_for_approval(
+            client, io, session, url, delivered=race.has_browser_code if race else None
+        )
+        data, from_browser = _read_and_exchange(client, io, session, race)
+    finally:
+        if race is not None:
+            race.end()
+        if listener is not None:
+            listener.close()
+    if from_browser:
+        io.say("Signed in from the browser.")
+
+    token = data["token"]
+    try:
+        auth.validate_token(token)
+    except auth.InvalidTokenError:
+        raise LoginFailed(
+            "Workbench sent a token this version cannot read. "
+            "Update with `uv tool upgrade nexus-workbench` and try again."
+        ) from None
+    return _finish(
+        client,
+        token,
+        use_keyring=use_keyring,
+        token_id_value=data.get("tokenId"),
+        workspace_id=data.get("workspaceId"),
+        scopes=data.get("scopes"),
+        requested=requested,
+    )
+
+
+def _bind_listener() -> loopback.Listener | None:
+    """The loopback listener, or None when 127.0.0.1 cannot be bound (the typed flow)."""
+    try:
+        return loopback.Listener.bind()
+    except OSError:
+        return None
+
+
+def _start(
+    client: WorkbenchClient, requested: tuple[str, ...], listener: loopback.Listener | None
+) -> tuple[dict[str, Any], loopback.Listener | None]:
+    """``start``, with ``loopback`` when there is a listener.
+
+    A server from before the loopback field ignored it. Should one refuse it with
+    ``invalid_argument``, ``start`` is tried once more without it, and the listener closes.
+    """
+    try:
+        try:
+            session = client.cli_login_start(
+                device_name=device_name(),
+                scopes=requested,
+                loopback=listener.loopback if listener is not None else None,
+            )
+        except InvalidArgument:
+            if listener is None:
+                raise
+            listener.close()
+            listener = None
+            session = client.cli_login_start(device_name=device_name(), scopes=requested)
     except LoginNotAvailable:
         raise
     except WorkbenchError as exc:
         raise sign_in_failure(exc) from None
-    url = session["approvalUrl"]
-    io.say(f"Asking for scopes: {sc.describe(requested)}")
-    if sc.WRITE & set(requested):
-        io.say(WRITE_SCOPES_NOTE)
-    io.say("To sign in, approve this computer in Workbench:")
-    io.say(f"  {url}")
-    # The URL is printed above, so a browser that does not open is not an error.
-    with contextlib.suppress(Exception):
-        io.open_browser(url)
-    io.say(APPROVE_PROMPT)
-    _wait_for_approval(client, io, session, url)
+    return session, listener
 
+
+@dataclass
+class _BrowserCode:
+    """A code the page sent to the listener, and the answer the listener waits for."""
+
+    code: str
+    done: threading.Event = field(default_factory=threading.Event)
+    ok: bool = False
+
+    def answer(self, ok: bool) -> None:
+        self.ok = ok
+        self.done.set()
+
+
+class _Race:
+    """The typed code and the browser's, whichever comes first.
+
+    Every Workbench call stays on the calling thread. The ``Code:`` prompt runs on a
+    daemon thread so that a code from the browser can end the wait; that thread is then
+    left blocked on its read and ends with the process. The listener's request thread
+    waits here until the code it brought has been exchanged, so the page learns whether
+    it worked.
+    """
+
+    def __init__(self, io: LoginIO) -> None:
+        self._io = io
+        self._events: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self._ended = threading.Event()
+        self._prompting = False
+        self.deadline = time.monotonic() + SESSION_SECONDS
+
+    # -- the listener's thread ------------------------------------------------------------
+
+    def browser_code(self, code: str) -> bool:
+        if self._ended.is_set():
+            return False
+        item = _BrowserCode(code)
+        self._events.put(("browser", item))
+        if not item.done.wait(loopback.REPLY_TIMEOUT):
+            return False
+        return item.ok
+
+    def has_browser_code(self) -> bool:
+        return not self._events.empty()
+
+    # -- the calling thread ---------------------------------------------------------------
+
+    def next_event(self) -> tuple[str, Any]:
+        """The next code: ``("typed", text)``, ``("browser", _BrowserCode)``, or the prompt's
+        ``("cancel", None)`` or ``("error", exc)``. Starts the prompt when none is open."""
+        if not self._prompting and self._events.empty():
+            self._prompting = True
+            threading.Thread(target=self._ask, name="nexus-login-prompt", daemon=True).start()
+        while True:
+            if time.monotonic() > self.deadline:
+                raise LoginFailed(EXPIRED_MESSAGE)
+            try:
+                kind, value = self._events.get(timeout=EVENT_POLL_SECONDS)
+            except queue.Empty:
+                continue
+            if kind != "browser":
+                self._prompting = False
+            return kind, value
+
+    @property
+    def prompting(self) -> bool:
+        return self._prompting
+
+    def _ask(self) -> None:
+        try:
+            raw = self._io.prompt("Code: ")
+        except (EOFError, KeyboardInterrupt):
+            self._events.put(("cancel", None))
+        except Exception as exc:  # noqa: BLE001 - handed to the calling thread
+            self._events.put(("error", exc))
+        else:
+            self._events.put(("typed", raw))
+
+    def end(self) -> None:
+        """No more codes: answer any browser request still waiting with a refusal."""
+        self._ended.set()
+        while True:
+            try:
+                kind, value = self._events.get_nowait()
+            except queue.Empty:
+                return
+            if kind == "browser":
+                value.answer(False)
+
+
+def _read_and_exchange(
+    client: WorkbenchClient, io: LoginIO, session: dict[str, Any], race: _Race | None
+) -> tuple[dict[str, Any], bool]:
+    """Read codes (typed, or from the browser through ``race``) until one is exchanged.
+
+    Returns ``exchange``'s data and whether the code came from the browser. A code from
+    the browser is exchanged exactly as a typed one; when it does not work, the prompt
+    stays for the code the page then shows.
+    """
     local_retries = 0
     pending_replies = 0
     while True:
-        try:
-            raw = io.prompt("Code: ")
-        except (EOFError, KeyboardInterrupt):
-            io.say()
-            raise LoginCancelled(CANCELLED_MESSAGE) from None
+        browser: _BrowserCode | None = None
+        if race is None:
+            try:
+                raw = io.prompt("Code: ")
+            except (EOFError, KeyboardInterrupt):
+                io.say()
+                raise LoginCancelled(CANCELLED_MESSAGE) from None
+        else:
+            try:
+                kind, value = race.next_event()
+            except KeyboardInterrupt:
+                io.say()
+                raise LoginCancelled(CANCELLED_MESSAGE) from None
+            if kind == "cancel":
+                io.say()
+                raise LoginCancelled(CANCELLED_MESSAGE)
+            if kind == "error":
+                raise value
+            if kind == "browser":
+                browser = value
+                raw = value.code
+            else:
+                raw = value
         code = normalize_code(raw)
+        if browser is not None:
+            if code_problem(code):
+                browser.answer(False)  # never sent: no attempt used
+                continue
+            try:
+                data = client.cli_login_exchange(
+                    session_id=session["sessionId"], poll_secret=session["pollSecret"], code=code
+                )
+            except (CodeWrong, InvalidArgument, NetworkError):
+                # The page then shows the code; the prompt stays open for it.
+                browser.answer(False)
+                continue
+            except LoginNotAvailable:
+                browser.answer(False)
+                raise
+            except WorkbenchError as exc:
+                browser.answer(False)
+                if race is not None and race.prompting:
+                    io.say()
+                raise sign_in_failure(exc) from None
+            browser.answer(True)
+            if race is not None and race.prompting:
+                io.say()  # end the "Code: " line the prompt left open
+            return data, True
         if not code:
             raise LoginCancelled(CANCELLED_MESSAGE)
         problem = code_problem(code)
@@ -405,25 +623,7 @@ def login_with_browser(
             raise
         except WorkbenchError as exc:
             raise sign_in_failure(exc) from None
-        break
-
-    token = data["token"]
-    try:
-        auth.validate_token(token)
-    except auth.InvalidTokenError:
-        raise LoginFailed(
-            "Workbench sent a token this version cannot read. "
-            "Update with `uv tool upgrade nexus-workbench` and try again."
-        ) from None
-    return _finish(
-        client,
-        token,
-        use_keyring=use_keyring,
-        token_id_value=data.get("tokenId"),
-        workspace_id=data.get("workspaceId"),
-        scopes=data.get("scopes"),
-        requested=requested,
-    )
+        return data, False
 
 
 def _blocked_message(reason: str | None, url: str) -> str | None:
@@ -436,7 +636,12 @@ def _blocked_message(reason: str | None, url: str) -> str | None:
 
 
 def _wait_for_approval(
-    client: WorkbenchClient, io: LoginIO, session: dict[str, Any], url: str
+    client: WorkbenchClient,
+    io: LoginIO,
+    session: dict[str, Any],
+    url: str,
+    *,
+    delivered: Callable[[], bool] | None = None,
 ) -> None:
     """Poll ``status`` until the person approves, then return so the code can be typed.
 
@@ -446,7 +651,8 @@ def _wait_for_approval(
     who can approve opens the link, and someone else opening the page must not end this
     sign-in. Only approval, denial or the end of the session (10 minutes) stop the wait. A
     server without ``status`` returns at once (the code prompt follows, as before), and so
-    do a few network failures in a row.
+    do a few network failures in a row. So does ``delivered`` turning true: the page has
+    already handed the code to the loopback listener.
     """
     said_waiting = False
     shown: str | None = None  # the last reason explained
@@ -460,6 +666,8 @@ def _wait_for_approval(
 
     try:
         for _ in range(MAX_POLLS):
+            if delivered is not None and delivered():
+                return
             try:
                 state = client.cli_login_status(
                     session_id=session["sessionId"], poll_secret=session["pollSecret"]

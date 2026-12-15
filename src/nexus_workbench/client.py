@@ -847,7 +847,13 @@ class WorkbenchClient:
         device_name: str,
         client_version: str = __version__,
         scopes: list[str] | tuple[str, ...] | None = None,
+        loopback: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """Start a sign-in (contract 5.1).
+
+        ``loopback`` is ``{"port": int, "state": str}`` when the terminal listens on
+        127.0.0.1 for the approval page to hand it the code; None leaves it out.
+        """
         body: dict[str, Any] = {
             "action": "start",
             "deviceName": device_name[:64],
@@ -856,6 +862,8 @@ class WorkbenchClient:
         if scopes is not None and tuple(scopes) != (sc.READ,):
             # A version 1 server ignores keys it does not know; read alone is the default.
             body["scopes"] = list(sc.normalise(scopes))
+        if loopback is not None:
+            body["loopback"] = {"port": int(loopback["port"]), "state": str(loopback["state"])}
         data = self._post(CLI_LOGIN_PATH, body, token=None, login_endpoint=True)
         for key in ("sessionId", "pollSecret", "approvalUrl"):
             if not isinstance(data.get(key), str):
