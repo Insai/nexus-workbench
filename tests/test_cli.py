@@ -365,7 +365,8 @@ def test_browser_login_never_approved_gives_up(
 def test_browser_login_start_invalid_argument_is_an_error(
     api: FakeAPI, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    api.login_errors = {"start": [(400, "invalid_argument")]}
+    # Refused with the loopback field and again without it (one retry, INS-4700).
+    api.login_errors = {"start": [(400, "invalid_argument"), (400, "invalid_argument")]}
     no_browser(monkeypatch)
     prompts: list[str] = []
     monkeypatch.setattr("builtins.input", lambda text: prompts.append(text) or "")

@@ -142,6 +142,8 @@ class LoginSession:
     # Set when the person who opened the page cannot approve: "no_workspace" or
     # "no_agent_access" (contract 5.1, ``status``).
     blocked: str | None = None
+    # ``start``'s ``loopback`` (INS-4700): {"port": int, "state": str}, or None.
+    loopback: dict[str, Any] | None = None
 
 
 @dataclass
@@ -173,6 +175,8 @@ class FakeAPI:
     login_errors: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
     # False: a server from before ``status`` (contract 5.1), which answers it "Unknown action".
     login_status: bool = False
+    # True: a server that refuses ``start``'s ``loopback`` field with invalid_argument.
+    loopback_refused: bool = False
 
     # -- version 1.1 (contract section 7) ---------------------------------------------------
     v11: bool = True  # False: a version 1 server, which answers 1.1 actions "Unknown action"
@@ -1001,11 +1005,25 @@ class FakeAPI:
             asked = body.get("scopes", ["read"])
             if not isinstance(asked, list) or any(s not in SCOPES for s in asked):
                 return _bad("Unknown scope.")
+            loop = body.get("loopback")
+            if loop is not None:
+                if self.loopback_refused:
+                    return _bad("Unknown field 'loopback'.")
+                if (
+                    not isinstance(loop, dict)
+                    or set(loop) != {"port", "state"}
+                    or type(loop["port"]) is not int
+                    or not 1024 <= loop["port"] <= 65535
+                    or not isinstance(loop["state"], str)
+                    or re.fullmatch(r"[0-9A-Za-z_-]{43}", loop["state"]) is None
+                ):
+                    return _bad("'loopback' is {port, state}.")
             session = LoginSession(
                 session_id=secrets.token_hex(16),
                 poll_secret="".join(secrets.choice(auth.BASE62) for _ in range(43)),
                 scopes=[s for s in SCOPES if s in {"read", *asked}],
                 device_name=str(body.get("deviceName", ""))[:64],
+                loopback=loop,
             )
             self.sessions[session.session_id] = session
             return _ok(

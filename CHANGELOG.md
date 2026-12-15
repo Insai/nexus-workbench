@@ -31,6 +31,13 @@ All notable changes to this package are listed here. The format follows
 - After `setup --no-login`, or when no token was given, setup and the connect-workbench
   skill name the `login` command with the review-flow scopes, not a bare `login`, which
   would ask for `read` only and replace the token setup saved.
+- `nexus-workbench login` no longer needs the code typed: it listens on `127.0.0.1` (a port
+  the system picks) and sends that port and a random state with `start`, so after you
+  approve, the Workbench page hands the code to the terminal and it prints "Signed in from
+  the browser." The `Code:` prompt stays open as the fallback; whichever brings a code first
+  wins. A request with the wrong state or session is refused and spends no code attempt. If
+  the port cannot be bound, or the server refuses the field, sign-in works as before
+  (INS-4700, contract 5.1 "Loopback hand-off").
 - `nexus-workbench login` waits for you to approve in the browser, then asks for the code.
   When the page says none of your workspaces has agent access yet, or you are not in a
   workspace yet, it explains (again only if the reason changes) and keeps waiting until
