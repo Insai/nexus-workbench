@@ -4,7 +4,7 @@ All notable changes to this package are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.2] – unreleased
 
 ### Added
 
@@ -19,6 +19,15 @@ All notable changes to this package are listed here. The format follows
 
 ### Changed
 
+- `setup` no longer asks "Continue? [Y/n]". Running it is the go-ahead: it prints one line
+  saying what it will do, then starts. `--yes` is still accepted and does nothing.
+- `setup` signs in once with the scopes the review flow needs: `read`, `detail`,
+  `marks:write` and `tasks:write`. You can untick any but `read` on the approve page. If
+  the token comes back with fewer, setup says in one sentence what the agent cannot do, and
+  still exits 0. `nexus-workbench login` without `--scope` still asks for `read` only.
+- When `setup` finds a saved token without a review-flow scope, it offers to sign in again
+  instead of saying "already signed in". With no terminal it does not ask: it says what the
+  token cannot do and which `login` command asks for the rest.
 - `nexus-workbench login` waits for you to approve in the browser, then asks for the code.
   When the page says none of your workspaces has agent access yet, or you are not in a
   workspace yet, it explains (again only if the reason changes) and keeps waiting until

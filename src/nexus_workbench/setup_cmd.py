@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from . import __version__, auth
+from . import scopes as sc
 from .client import (
     ENV_ALLOW_INSECURE_LOCAL,
     ENV_API_URL,
@@ -471,42 +472,69 @@ class SetupOptions:
     agent: str = "all"
     no_login: bool = False
     dry_run: bool = False
+    #: Accepted and ignored: setup no longer asks before it starts.
     yes: bool = False
 
 
-LoginCallback = Callable[[WorkbenchClient], int]
+#: What setup signs in with: everything the agent review flow needs, in one approval.
+REVIEW_SCOPES: tuple[str, ...] = (sc.READ, sc.DETAIL, sc.MARKS_WRITE, sc.TASKS_WRITE)
+
+#: Called with the client and the scopes to ask for. Returns 0, LOGIN_SKIPPED or a failure.
+LoginCallback = Callable[[WorkbenchClient, tuple[str, ...]], int]
+
+INTRO = (
+    "Setup adds the Workbench MCP server and skills to your coding agents "
+    "and may install nexus-workbench with uv"
+)
 
 
-def _signed_in(api_base: str) -> tuple[bool, str | None]:
+def _stored(api_base: str) -> tuple[auth.StoredToken | None, str | None]:
     try:
-        stored = auth.load_token(api_base)
+        return auth.load_token(api_base), None
     except (auth.CredentialsError, auth.InvalidTokenError) as exc:
-        return False, str(exc)
-    return stored.token is not None, None
+        return None, str(exc)
 
 
-def _confirm(out: TextIO, stdin: TextIO) -> bool:
-    try:
-        interactive = stdin.isatty()
-    except (AttributeError, ValueError):
-        interactive = False
-    if not interactive:
-        print(
-            "No terminal to ask on, so setup goes ahead without asking (as with --yes).",
-            file=out,
+def missing_review_scopes(granted: tuple[str, ...] | None) -> list[str]:
+    """The review-flow scopes ``granted`` lacks; none when the scopes are not known."""
+    if granted is None:
+        return []
+    return [s for s in REVIEW_SCOPES if s not in granted]
+
+
+def cannot_sentence(missing: list[str]) -> str:
+    """What a token without ``missing`` cannot do, as one sentence (from ``scopes.cannot``)."""
+    prefix = "This token cannot "
+    parts = [sc.cannot(s).removeprefix(prefix).rstrip(".") for s in missing]
+    if len(parts) > 1:
+        parts = [", ".join(parts[:-1]) + " or " + parts[-1]]
+    sentence = prefix + parts[0]
+    if all(s in sc.WRITE for s in missing):
+        sentence += (
+            ": this workspace may not take agent writes yet, or they were unticked on the "
+            "approve page"
         )
-        return True
-    print(
-        "This adds the Workbench MCP server and skills to your coding agents"
-        " and may install nexus-workbench with uv.",
-        file=out,
-    )
+    return sentence + "."
+
+
+def _is_terminal(stdin: TextIO) -> bool:
     try:
-        answer = input("Continue? [Y/n] ").strip().lower()
+        return bool(stdin.isatty())
+    except (AttributeError, ValueError):
+        return False
+
+
+def _offer_sign_in_again(out: TextIO, stdin: TextIO, missing: list[str]) -> bool:
+    """Ask once whether to sign in again for the missing scopes. No terminal: no."""
+    if not _is_terminal(stdin):
+        return False
+    out.flush()
+    try:
+        answer = input(f"  {cannot_sentence(missing)} Sign in again to ask for it? [Y/n] ")
     except (EOFError, KeyboardInterrupt):
         print(file=out)
         return False
-    return answer in ("", "y", "yes")
+    return answer.strip().lower() in ("", "y", "yes")
 
 
 @dataclass
@@ -541,11 +569,10 @@ def run_setup(
     summary: list[str] = []
     failed = False
 
+    # Running setup is the consent: say what it does, then do it. Nothing is read first.
+    runner.say(INTRO + ("." if options.no_login else ", then signs you in once."))
     if options.dry_run:
         runner.say("Dry run: nothing will be changed.")
-    elif not options.yes and not _confirm(out, stdin):
-        print("Setup cancelled. Nothing was changed.", file=err)
-        return 1
 
     # Step 1
     runner.say("1. Install")
@@ -630,27 +657,40 @@ def run_setup(
         print(str(exc), file=err)
         return 1
     try:
-        signed_in, problem = _signed_in(client.api_base)
+        stored, problem = _stored(client.api_base)
+        signed_in = stored is not None and stored.token is not None
+        missing = missing_review_scopes(stored.scopes) if signed_in and stored else []
         if problem:
             print(f"  {problem}", file=err)
             failed = True
         elif options.no_login:
             runner.say("  skipped (--no-login)")
-        elif signed_in:
+        elif signed_in and not missing:
             runner.say("  already signed in")
+        elif signed_in and options.dry_run:
+            runner.say(f"  signed in; would offer to sign in again: {cannot_sentence(missing)}")
+        elif signed_in and not _offer_sign_in_again(out, stdin, missing):
+            runner.say(f"  already signed in. {cannot_sentence(missing)}")
+            runner.say(f"  To ask for it later: {sc.login_command(REVIEW_SCOPES)}")
         elif options.dry_run:
-            runner.say("  would run: nexus-workbench login")
+            runner.say(f"  would run: {sc.login_command(REVIEW_SCOPES)}")
         else:
             out.flush()  # the login flow writes to the real stderr
-            status = login(client)
+            status = login(client, REVIEW_SCOPES)
             if status == LOGIN_SKIPPED:
                 runner.say("  skipped: no token was given")
-                summary.append("Not signed in (no token was given)")
+                if not signed_in:
+                    summary.append("Not signed in (no token was given)")
             elif status != 0:
                 failed = True
             else:
                 signed_in = True
                 summary.append("Signed in to Workbench")
+                after, _ = _stored(client.api_base)
+                narrower = missing_review_scopes(after.scopes if after else None)
+                if narrower:
+                    runner.say(f"  {cannot_sentence(narrower)}")
+                    summary.append(f"Signed in without: {', '.join(narrower)}")
     finally:
         client.close()
 

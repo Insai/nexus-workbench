@@ -59,13 +59,13 @@ tool the researcher needs is missing, the token lacks its scope; see Scopes.
    ```
 
    `setup` installs the command, registers the MCP server with Claude Code and Codex,
-   copies the skills, and signs in unless already signed in. It prints what it did.
-   Useful options: `--dry-run` prints every change and makes none; `--agent` picks
-   `claude`, `codex` or `all`; `--no-login` skips sign-in; `--yes` skips the question.
+   copies the skills, and signs in once with the review-flow scopes (read, detail,
+   marks:write, tasks:write) unless already signed in. It does not ask before it starts.
+   It prints what it did. Useful options: `--dry-run` prints every change and makes none;
+   `--agent` picks `claude`, `codex` or `all`; `--no-login` skips sign-in.
    Running it again changes nothing that is already in place.
-   Do not run `setup` yourself unless the researcher asks you to. Run from an agent shell
-   it does not ask for confirmation, and it changes their Claude Code and Codex
-   configuration.
+   Do not run `setup` yourself unless the researcher asks you to. It does not ask for
+   confirmation, and it changes their Claude Code and Codex configuration.
 3. Ask the researcher to run `nexus-workbench login` in their own terminal. It opens
    Workbench in the browser. They approve this computer there, then type the code it
    shows (8 characters, like ABCD-EFGH) into the terminal. The token it makes lasts 90
