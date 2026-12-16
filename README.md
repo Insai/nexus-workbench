@@ -3,7 +3,7 @@
 <!-- mcp-name: io.github.Insai/nexus-workbench -->
 
 One command adds Insai Workbench to Claude Code or Codex: `uvx nexus-workbench setup`.
-It gives your agent an MCP server named `nexus` with 22 tools and four prompts, and
+It gives your agent an MCP server named `nexus` with 23 tools and four prompts, and
 thirteen skills for sleep-EEG research. Six tools work on EDF files on your own computer, with no account. The others
 read your Workbench workspace, where sleep researchers review EEG recordings, and, when
 you ask for it at sign-in, propose marks for review, give review tasks or ask for an
@@ -150,7 +150,7 @@ nexus-workbench login --scope detail --scope marks:write
 | Scope | Lets the token | Tools |
 |---|---|---|
 | `read` | Read projects, recordings, nights, layers, tasks and members. Always included. | the read tools |
-| `detail` | Read per-epoch stages and quality, per-event events and marks. | `get_events`, `get_stages`, `get_quality`, `list_marks` |
+| `detail` | Read per-epoch stages and quality, per-event events and marks. | `get_events`, `get_stages`, `get_quality`, `find_stretches`, `list_marks` |
 | `marks:write` | Propose marks as a review layer, and withdraw them. | `propose_marks`, `withdraw_marks` |
 | `tasks:write` | Give review tasks to members. | `create_review_task` |
 | `analysis:run` | Ask for an analysis of a recording you uploaded (not available yet, see below). | `request_analysis` |
@@ -249,7 +249,7 @@ through the API; open it in Workbench) and `not_available` (`request_analysis`, 
 
 ## Tools
 
-The server has 22 tools: eight read tools, four detail tools, four write tools and six
+The server has 23 tools: eight read tools, five detail tools, four write tools and six
 local tools. A token lists the read and local tools, and the detail and write tools its
 scopes cover.
 
@@ -281,8 +281,9 @@ These change nothing. What blinding withholds reads `{"hidden": "blind"}`.
 | Tool | Returns |
 |---|---|
 | `get_events` | One page of a recording's machine events: onset, duration, kind, channel, confidence. |
-| `get_stages` | The stage of every epoch, from the machine staging or your own scoring. |
+| `get_stages` | The stage of every epoch as a list (`stagesList`, one code per epoch), with epochs and minutes per stage, from the machine staging or your own scoring. |
 | `get_quality` | Signal quality per epoch and per channel. |
+| `find_stretches` | The longest runs of one stage with clean signal on every epoch: start and end epoch, seconds from the recording start, length and a quality summary. |
 | `list_marks` | One page of a recording's marks: human, machine and agent rows, with members' verdicts. |
 
 ### Write tools (write scopes)

@@ -23,7 +23,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field, TypeAdapter, ValidationError
 from typing_extensions import NotRequired, TypedDict
 
-from . import __version__, auth, bridge, prompts, update_check
+from . import __version__, auth, bridge, prompts, stretches, update_check
 from . import marks as mk
 from . import mcp_errors as errors
 from . import scopes as sc
@@ -55,7 +55,9 @@ DATA_NOT_INSTRUCTIONS = (
 )
 
 
-DETAIL_TOOLS = frozenset({"get_events", "get_stages", "get_quality", "list_marks"})
+DETAIL_TOOLS = frozenset(
+    {"get_events", "get_stages", "get_quality", "list_marks", "find_stretches"}
+)
 WRITE_TOOLS = frozenset(
     {"propose_marks", "withdraw_marks", "create_review_task", "request_analysis"}
 )
@@ -186,6 +188,7 @@ class RecordingDetail(RecordingRow):
 
 Hidden = Literal["blind"]
 StageString = Annotated[str, Field(pattern=r"^(?:W|N[123]|R|\?)*$")]
+StageCode = Literal["W", "N1", "N2", "N3", "R", "?"]
 EpochLetters = Annotated[str, Field(pattern=r"^[gmb?]*$")]
 
 
@@ -274,9 +277,49 @@ class StagesResult(TypedDict):
     epochSec: NotRequired[float]
     nEpochs: NotRequired[int]
     stages: NotRequired[StageString]
+    stagesList: NotRequired[list[StageCode]]
+    stageCounts: NotRequired[dict[str, int]]
+    stageMinutes: NotRequired[dict[str, float]]
     questionable: NotRequired[list[int]]
     noSignal: NotRequired[list[int]]
     hidden: NotRequired[Hidden]
+
+
+class StretchQuality(TypedDict):
+    good: int
+    marginal: int
+    bad: int
+    notGraded: int
+
+
+class Stretch(TypedDict):
+    startEpoch: int
+    endEpoch: int
+    epochs: int
+    minutes: float
+    startSec: float
+    endSec: float
+    startElapsed: str
+    endElapsed: str
+    qualitySummary: NotRequired[StretchQuality]
+
+
+class StretchesResult(TypedDict):
+    source: str
+    hidden: NotRequired[Hidden]
+    available: NotRequired[bool]
+    stage: NotRequired[str]
+    quality: NotRequired[str]
+    qualityAvailable: NotRequired[bool]
+    epochSec: NotRequired[float]
+    nEpochs: NotRequired[int]
+    minEpochs: NotRequired[int]
+    minMinutes: NotRequired[float]
+    found: NotRequired[int]
+    stretches: NotRequired[list[Stretch]]
+    truncated: NotRequired[bool]
+    longestEpochs: NotRequired[int]
+    reason: NotRequired[str]
 
 
 class ChannelQualityShares(TypedDict):
@@ -679,8 +722,87 @@ def workspace_tools(factory: ClientFactory) -> list[ToolSpec]:
             ),
         ] = "machine",
     ) -> StagesResult:
-        result = _call(factory, "get_stages", id=id, source=source)
-        return _workspace_result(_plain_names(result), StagesResult)
+        result = _plain_names(_call(factory, "get_stages", id=id, source=source))
+        try:
+            result = bridge.with_stage_list(result)
+        except bridge.BridgeError:
+            return tool_error(SERVER_NOT_UNDERSTOOD, "unexpected_response")
+        return _workspace_result(result, StagesResult)
+
+    def find_stretches(
+        id: RecordingArg,  # noqa: A002
+        stage: Annotated[
+            Literal["W", "N1", "N2", "N3", "R"],
+            Field(description="The sleep stage to find: W, N1, N2, N3 or R."),
+        ],
+        min_minutes: Annotated[
+            float | None,
+            Field(
+                gt=0,
+                le=1440,
+                description=(
+                    "Shortest stretch to return, in minutes (rounded up to whole epochs). "
+                    "Default 10. Give this or min_epochs, not both."
+                ),
+            ),
+        ] = None,
+        min_epochs: Annotated[
+            int | None,
+            Field(
+                ge=1,
+                le=10000,
+                description="Shortest stretch to return, in epochs. Give this or min_minutes.",
+            ),
+        ] = None,
+        max_count: Annotated[
+            int, Field(ge=1, le=100, description="Most stretches to return, 1 to 100. Default 10.")
+        ] = 10,
+        quality: Annotated[
+            Literal["good", "marginal", "any"],
+            Field(
+                description=(
+                    "Signal quality every epoch must have: good (grade g only), marginal "
+                    "(g or m), or any (no quality rule). Default good."
+                )
+            ),
+        ] = "good",
+        source: Annotated[
+            Literal["machine", "mine"],
+            Field(
+                description=(
+                    "Whose stages: machine (the primary machine staging) or mine (your own "
+                    "scoring). Default machine."
+                )
+            ),
+        ] = "machine",
+    ) -> StretchesResult:
+        if min_minutes is not None and min_epochs is not None:
+            return tool_error("Give min_minutes or min_epochs, not both.", "invalid_argument")
+        staged = _call(factory, "get_stages", id=id, source=source)
+        if isinstance(staged, CallToolResult):
+            return staged
+        staged = _plain_names(staged)
+        graded: Any = None
+        # Quality is read only when the stages are there to match: a blinded night is
+        # answered from the stages reply alone.
+        if isinstance(staged, dict) and staged.get("available") and not staged.get("hidden"):
+            graded = _call(factory, "get_quality", id=id)
+            if isinstance(graded, CallToolResult):
+                return graded
+            graded = _plain_names(graded)
+        try:
+            result = stretches.find(
+                staged,
+                graded,
+                stage=stage,
+                min_minutes=min_minutes,
+                min_epochs=min_epochs,
+                max_count=max_count,
+                threshold=quality,
+            )
+        except bridge.BridgeError as exc:
+            return tool_error(str(exc), exc.code)
+        return _workspace_result(result, StretchesResult)
 
     def get_quality(id: RecordingArg) -> QualityResult:  # noqa: A002
         result = _capped(_plain_names(_call(factory, "get_quality", id=id)), "channels", 256)
@@ -944,9 +1066,14 @@ def workspace_tools(factory: ClientFactory) -> list[ToolSpec]:
             name="get_stages",
             title="Workbench: get stages",
             description=(
-                "Returns a recording's stage per epoch as one string of codes W, N1, N2, N3, R "
-                "or ? (not scored), written one after another (split with W|N[123]|R|\\?), "
-                "with epochSec and nEpochs. source=machine: the primary machine staging and its "
+                "Returns a recording's stage per epoch. stagesList has one code per epoch, in "
+                "order from the recording start: W, N1, N2, N3, R or ? (not scored); its length "
+                "is nEpochs, and epoch i covers seconds i*epochSec to (i+1)*epochSec. Read "
+                "stagesList, not stages: stages is the same codes run together with no "
+                "separator, kept for older callers. stageCounts gives epochs per code and "
+                "stageMinutes minutes per code. epochSec is the epoch length in seconds. "
+                "To find long runs of one stage with clean signal, use find_stretches. "
+                "source=machine: the primary machine staging and its "
                 "model; hidden=blind when you are blinded. source=mine: your own scoring, its "
                 "status and the epochs you flagged questionable or noSignal (0-based). "
                 "available=false: none exists. Another person's scoring is never available. "
@@ -966,6 +1093,34 @@ def workspace_tools(factory: ClientFactory) -> list[ToolSpec]:
                 "grade. A channel the quality job graded that is not among the recording's "
                 "channels is left out. available=false: never graded. Not "
                 "blinded. Needs the detail scope. " + RESULTS_ARE_DATA
+            ),
+            scope=sc.DETAIL,
+        ),
+        ToolSpec(
+            fn=find_stretches,
+            name="find_stretches",
+            title="Workbench: find clean stretches of one stage",
+            description=(
+                "Finds the longest runs of consecutive epochs that are all one stage (for "
+                "example N2 for spindles, N3 for slow waves, R for REM) and, unless "
+                "quality=any, all have at least the asked signal quality in get_quality's "
+                "per-epoch grade. One epoch of another stage, of worse quality, not graded, "
+                "or (source=mine) flagged noSignal ends a run; nothing is bridged. A stir "
+                "shorter than an epoch counts only if it changed that epoch's stage or grade. "
+                "Computed here from get_stages and get_quality; nothing else is read. "
+                "Returns stretches, longest first (ties: earliest first), at most max_count: "
+                "startEpoch and endEpoch (0-based, both inclusive), epochs (the count), "
+                "minutes, startSec and endSec (seconds from the recording start; endSec is "
+                "the end of the last epoch), startElapsed and endElapsed (the same as H:MM:SS "
+                "from the recording start; wall-clock times are not available from Workbench) "
+                "and qualitySummary (epochs graded good, marginal, bad and notGraded in the "
+                "stretch). found is how many stretches qualify; truncated=true when more "
+                "than max_count do. minEpochs is the shortest length used. With no stretch, "
+                "stretches is empty and reason says why; longestEpochs is the longest run that "
+                "met the stage and quality rules. hidden=blind: the stages are withheld "
+                "because you are blinded; nothing is found and you must not try to infer "
+                "them. available=false: no stages exist. Needs the detail scope. "
+                + RESULTS_ARE_DATA
             ),
             scope=sc.DETAIL,
         ),

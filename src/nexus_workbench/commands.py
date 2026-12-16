@@ -329,6 +329,11 @@ def cmd_stages(args: argparse.Namespace) -> int:
             return cli.OK
         return _save_text(args, args.save, text, f"{args.source} stages")
     if args.json:
+        try:
+            data = bridge.with_stage_list(data)
+        except bridge.BridgeError as exc:
+            cli._fail("unexpected_response", str(exc), as_json=True)
+            return cli.FAILURE
         _out(data)
         return cli.OK
     if data.get("hidden"):

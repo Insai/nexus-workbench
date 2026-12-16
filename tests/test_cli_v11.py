@@ -243,6 +243,17 @@ def test_stages_and_save(api: FakeAPI, tmp_path: Path, capsys) -> None:
     assert not (tmp_path / "held.txt").exists()
 
 
+def test_stages_json_has_the_list(api: FakeAPI, capsys) -> None:
+    sign_in(api)
+    assert cli.main(["stages", "e_1", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert len(data["stagesList"]) == data["nEpochs"] == 30
+    assert data["stages"].startswith("WWWWN1N1")  # the string stays for older callers
+    assert data["stageCounts"]["N2"] == 10 and data["stageMinutes"]["N2"] == 5.0
+    assert cli.main(["stages", "e_2", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"source": "machine", "hidden": "blind"}
+
+
 def test_quality_and_marks(api: FakeAPI, capsys) -> None:
     sign_in(api)
     assert cli.main(["quality", "e_1"]) == 0
