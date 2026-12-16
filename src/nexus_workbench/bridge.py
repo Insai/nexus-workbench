@@ -55,6 +55,60 @@ def split_stages(stages: str) -> list[str]:
     return STAGE_CODE.findall(stages)
 
 
+#: Every stage code, in the order counts are given.
+STAGE_CODES = ("W", "N1", "N2", "N3", "R", "?")
+
+
+def _epoch_sec(result: dict[str, Any]) -> float:
+    epoch = result.get("epochSec", 30)
+    if not isinstance(epoch, (int, float)) or isinstance(epoch, bool) or epoch <= 0:
+        return 30.0
+    return float(epoch)
+
+
+def checked_codes(result: dict[str, Any]) -> list[str]:
+    """The per-epoch codes of an available ``get_stages`` result, checked against ``nEpochs``.
+
+    Raises :class:`BridgeError` (``unexpected_response``) when the string is malformed or its
+    code count differs from ``nEpochs``.
+    """
+    codes = split_stages(result.get("stages"))  # type: ignore[arg-type]
+    n = result.get("nEpochs")
+    if isinstance(n, int) and not isinstance(n, bool) and n != len(codes):
+        raise BridgeError(
+            f"The workspace said {n} epochs but sent {len(codes)} stage codes. "
+            "Update with `uv tool upgrade nexus-workbench`, then try again.",
+            code="unexpected_response",
+        )
+    return codes
+
+
+def with_stage_list(result: Any) -> Any:
+    """A ``get_stages`` result with the stages also as a list (INS-4644).
+
+    Adds ``stagesList`` (one code per epoch, so its length is ``nEpochs``), ``stageCounts``
+    (epochs per code, every code present) and ``stageMinutes`` (minutes per code, one
+    decimal). ``nEpochs`` and ``epochSec`` are filled in when the server left them out.
+    ``stages`` stays as the server sent it, for callers that read the string. A result
+    without stages (hidden, not available, an error) comes back unchanged. Raises
+    :class:`BridgeError` as :func:`checked_codes` does.
+    """
+    if not isinstance(result, dict) or result.get("hidden") or "stages" not in result:
+        return result
+    codes = checked_codes(result)
+    epoch = _epoch_sec(result)
+    counts = {code: 0 for code in STAGE_CODES}
+    for code in codes:
+        counts[code] += 1
+    out = dict(result)
+    out.setdefault("epochSec", epoch)
+    out["nEpochs"] = len(codes)
+    out["stagesList"] = codes
+    out["stageCounts"] = counts
+    out["stageMinutes"] = {code: round(k * epoch / 60, 1) for code, k in counts.items()}
+    return out
+
+
 def stages_text(result: dict[str, Any]) -> tuple[str, float]:
     """A hypnogram (one code per line, ``?`` unscored) and the epoch length, from a
     ``get_stages`` result. Raises :class:`BridgeError` when there is none to compare."""
@@ -68,18 +122,8 @@ def stages_text(result: dict[str, Any]) -> tuple[str, float]:
                 "You have not scored this recording yet, so there is nothing to compare."
             )
         raise BridgeError("This recording has no machine staging, so there is nothing to compare.")
-    codes = split_stages(result["stages"])
-    n = result.get("nEpochs")
-    if isinstance(n, int) and n != len(codes):
-        raise BridgeError(
-            f"The workspace said {n} epochs but sent {len(codes)} stage codes. "
-            "Update with `uv tool upgrade nexus-workbench`, then try again.",
-            code="unexpected_response",
-        )
-    epoch = result.get("epochSec", 30)
-    if not isinstance(epoch, (int, float)) or isinstance(epoch, bool) or epoch <= 0:
-        epoch = 30
-    return "stage\n" + "\n".join(codes) + "\n", float(epoch)
+    codes = checked_codes(result)
+    return "stage\n" + "\n".join(codes) + "\n", _epoch_sec(result)
 
 
 def fetch_events(

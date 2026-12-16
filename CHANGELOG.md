@@ -4,6 +4,25 @@ All notable changes to this package are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `get_stages` and `nexus-workbench stages --json` now also return `stagesList`, the stage
+  of each epoch as a list (`["W", "W", "N1", "N2", …]`), so its length is always `nEpochs`.
+  They also return `stageCounts` (epochs per stage code) and `stageMinutes` (minutes per
+  stage code). Agents that split the run-together `stages` string by character counted
+  the wrong number of epochs (INS-4644). `stages` is unchanged, so callers that read it
+  keep working; the agent API (contract section 7) is unchanged. A reply whose code count
+  differs from `nEpochs` is now refused as one this version does not understand.
+- `find_stretches` (detail scope): the longest runs of one stage (`W`, `N1`, `N2`, `N3` or
+  `R`) whose epochs all have good signal (or good or marginal, or any), at least
+  `min_minutes` or `min_epochs` long. Each comes with its start and end epoch, start and
+  end in seconds and as `H:MM:SS` from the recording start, its length and a count of
+  epochs by quality grade. Computed from `get_stages` and `get_quality`, with no new
+  server action. A blinded night returns `{"hidden": "blind"}` and quality is not read
+  (INS-4652).
+
 ## [0.2.2] - 2026-12-15
 
 ### Added

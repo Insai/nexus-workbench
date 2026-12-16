@@ -682,6 +682,7 @@ offer ... yet".
 | `get_events` | `detail` | yes | no | yes |
 | `get_stages` | `detail` | yes | no | yes |
 | `get_quality` | `detail` | yes | no | yes |
+| `find_stretches` | `detail` | yes | no | yes |
 | `list_marks` | `detail` | yes | no | yes |
 | `propose_marks` | `marks:write` | no | no | no |
 | `withdraw_marks` | `marks:write` | no | yes | yes |
@@ -806,15 +807,23 @@ Arguments: `id` (recording, required), `kind` (optional), `cursor` (optional), `
 Arguments: `id` (recording, required), `source` (`machine` or `mine`, default `machine`).
 
 ```json
-{"source": "machine", "available": true, "model": "usleep", "epochSec": 30, "nEpochs": 30, "stages": "WWWWN1N1N2N2N2N2N2N2N2N2N2N2N3N3N3N3N3N3RRRRWW??"}
+{"source": "machine", "available": true, "model": "usleep", "epochSec": 30, "nEpochs": 8, "stages": "WWN1N2N2N3R?", "stagesList": ["W", "W", "N1", "N2", "N2", "N3", "R", "?"], "stageCounts": {"W": 2, "N1": 1, "N2": 2, "N3": 1, "R": 1, "?": 1}, "stageMinutes": {"W": 1.0, "N1": 0.5, "N2": 1.0, "N3": 0.5, "R": 0.5, "?": 0.5}}
 ```
 
 ```json
 {"source": "mine", "available": true, "status": "in_progress", "epochSec": 30, "nEpochs": 30, "stages": "WWWWN2N2N2N2N2N2N2N2N2N2N2N2N3N3N3N3N3N3RRRRWW??", "questionable": [5], "noSignal": [29]}
 ```
 
-- `stages` holds one code per epoch, `W`, `N1`, `N2`, `N3`, `R` or `?` (not scored), with
-  no separator. Split it with the pattern `W|N[123]|R|\?`; there are `nEpochs` codes.
+- `stagesList` holds one code per epoch, in order from the recording start: `W`, `N1`,
+  `N2`, `N3`, `R` or `?` (not scored). Its length is `nEpochs`; epoch `i` covers seconds
+  `i * epochSec` to `(i + 1) * epochSec`. Read it, not `stages`.
+- `stages` is the same codes as the server sends them, run together with no separator
+  (split with `W|N[123]|R|\?`). It stays for callers written before `stagesList`.
+- `stageCounts` gives epochs per code and `stageMinutes` minutes per code (one decimal);
+  every code is present, zero when absent. `epochSec` is the epoch length in seconds.
+- `nexus-workbench stages ID --json` prints the same keys.
+- A reply whose code count differs from `nEpochs` is refused as one this version does
+  not understand.
 - `machine`: the primary machine staging and its `model`. Blinded:
   `{"source": "machine", "hidden": "blind"}`.
 - `mine`: your own scoring, its `status` (`in_progress` or `done`) and the 0-based epochs
@@ -830,11 +839,50 @@ Arguments: `id` (recording, required).
 ```
 
 - `perEpoch` holds one letter an epoch: `g` good, `m` marginal, `b` bad, `?` not graded.
+  Every code is one character, so the string's length is the epoch count.
 - `shares` are fractions of epochs. The current quality job does not tell flat from
   railed, so `flat` carries both and `railed` is not sent. `excluded` (`flat` or
   `non_eeg`) says why a channel is left out of the grade. A channel the quality job graded
   that is not one of the recording's channels is left out.
 - Not blinded. `available: false` when never graded.
+
+## find_stretches
+
+Finds the longest runs of one stage with clean signal: the first step of most reviews
+(spindles in N2, slow waves in N3, REM features in R). It is computed in this package from
+`get_stages` and `get_quality`; it makes those two calls and no other.
+
+Arguments: `id` (recording, required), `stage` (`W`, `N1`, `N2`, `N3` or `R`, required),
+`min_minutes` (default 10, rounded up to whole epochs) or `min_epochs` (not both),
+`max_count` (1 to 100, default 10), `quality` (`good`, `marginal` or `any`, default
+`good`), `source` (`machine` or `mine`, default `machine`).
+
+```json
+{"source": "machine", "available": true, "stage": "N2", "quality": "good", "qualityAvailable": true, "epochSec": 30, "nEpochs": 960, "minEpochs": 20, "minMinutes": 10.0, "found": 2, "stretches": [{"startEpoch": 120, "endEpoch": 167, "epochs": 48, "minutes": 24.0, "startSec": 3600.0, "endSec": 5040.0, "startElapsed": "1:00:00", "endElapsed": "1:24:00", "qualitySummary": {"good": 48, "marginal": 0, "bad": 0, "notGraded": 0}}, {"startEpoch": 400, "endEpoch": 421, "epochs": 22, "minutes": 11.0, "startSec": 12000.0, "endSec": 12660.0, "startElapsed": "3:20:00", "endElapsed": "3:31:00", "qualitySummary": {"good": 22, "marginal": 0, "bad": 0, "notGraded": 0}}], "truncated": false, "longestEpochs": 48}
+```
+
+- A stretch is a run of consecutive epochs that all carry `stage` and, unless
+  `quality=any`, a per-epoch grade from `get_quality` of `g` (`good`) or `g` or `m`
+  (`marginal`). One epoch of another stage, of worse or no grade, or (with `source=mine`)
+  flagged `noSignal`, ends the run. Nothing is bridged, not even a single epoch. Stages
+  are per epoch, so a stir shorter than an epoch counts only if it changed that epoch's
+  stage or grade.
+- `startEpoch` and `endEpoch` are 0-based and both inclusive; `epochs` is the count.
+  `startSec` is the start of the first epoch and `endSec` the end of the last, in seconds
+  from the recording start. `startElapsed` and `endElapsed` are the same as `H:MM:SS` from
+  the recording start. Workbench does not send a recording's start time, so there are no
+  wall-clock times.
+- `qualitySummary` counts the stretch's epochs by grade. It is absent when the recording
+  was never graded (`qualityAvailable: false`, only possible with `quality=any`).
+- Sorted longest first, ties earliest first. `found` counts every stretch that qualifies;
+  `truncated: true` when more than `max_count` do.
+- No stretch qualifies: `stretches` is `[]`, `reason` says why, and `longestEpochs` is the
+  longest run that met the stage and quality rules (0 when none did). A recording never
+  graded, with `quality` other than `any`, returns no stretches and says so.
+- Blinded: `{"source": "machine", "hidden": "blind"}`, and quality is not read. Nothing is
+  inferred. `available: false` with a `reason` when there are no stages.
+- An epoch past the end of `perEpoch` counts as not graded. Stages and quality with
+  different epoch lengths are refused.
 
 ## list_marks
 

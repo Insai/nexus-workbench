@@ -36,9 +36,9 @@ def front_matter(text: str) -> dict[str, str]:
     return fields
 
 
-def test_thirteen_skills_and_twenty_two_tools() -> None:
+def test_thirteen_skills_and_twenty_three_tools() -> None:
     assert len(SKILL_DIRS) == 13
-    assert len(tool_names()) == 22
+    assert len(tool_names()) == 23
 
 
 @pytest.mark.parametrize("skill", SKILL_DIRS, ids=lambda p: p.name)

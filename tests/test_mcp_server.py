@@ -17,7 +17,7 @@ from tests.fake_api import API_BASE, FakeAPI, make_token, sample_data
 
 WORKSPACE_TOOLS = {"whoami", "list_projects", "list_recordings", "get_recording"}
 READ_V11_TOOLS = {"list_members", "list_tasks", "list_nights", "list_layers"}
-DETAIL_TOOLS = {"get_events", "get_stages", "get_quality", "list_marks"}
+DETAIL_TOOLS = {"get_events", "get_stages", "get_quality", "list_marks", "find_stretches"}
 WRITE_TOOLS = {"propose_marks", "withdraw_marks", "create_review_task", "request_analysis"}
 READ_TOOLS = WORKSPACE_TOOLS | READ_V11_TOOLS
 #: The local tools that only read files.

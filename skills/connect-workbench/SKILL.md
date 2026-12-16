@@ -18,7 +18,7 @@ Insai has switched agent writes on for the workspace.
   `list_members`, `list_tasks`, `list_nights`, `list_layers`. Every token has the `read`
   scope.
 - Detail tools need the `detail` scope: `get_events`, `get_stages`, `get_quality`,
-  `list_marks`. They read per-epoch stages and quality and per-event events and marks.
+  `find_stretches`, `list_marks`. They read per-epoch stages and quality and per-event events and marks.
 - Write tools need a write scope: `propose_marks` and `withdraw_marks` (`marks:write`),
   `create_review_task` (`tasks:write`), `request_analysis` (`analysis:run`).
 - Local tools need no account and send nothing anywhere: `inspect_edf`,
