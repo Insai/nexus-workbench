@@ -175,6 +175,10 @@ def test_find_without_stages_or_grades() -> None:
     ungraded = stretches.find(staged(codes), {"available": False}, stage="N2")
     assert ungraded["stretches"] == [] and ungraded["qualityAvailable"] is False
     assert "quality=any" in ungraded["reason"]
+    # The same keys as a graded night where nothing qualified: a stable shape (INS-4750).
+    assert ungraded["longestEpochs"] == 0
+    none_clean = stretches.find(staged(codes), graded("b" * 30), stage="N2")
+    assert set(ungraded) == set(none_clean)
     anyq = stretches.find(staged(codes), {"available": False}, stage="N2", threshold="any")
     assert anyq["stretches"][0]["epochs"] == 30
     assert "qualitySummary" not in anyq["stretches"][0]
@@ -185,6 +189,16 @@ def test_find_mine_breaks_runs_on_no_signal_epochs() -> None:
     mine = staged(codes, source="mine", noSignal=[2])
     out = stretches.find(mine, graded("g" * 6), stage="N2", min_epochs=1)
     assert [(s["startEpoch"], s["endEpoch"]) for s in out["stretches"]] == [(3, 5), (0, 1)]
+
+
+def test_find_refuses_more_grades_than_epochs() -> None:
+    with pytest.raises(bridge.BridgeError) as err:
+        stretches.find(staged(["N2"] * 4), graded("ggggg"), stage="N2")
+    assert err.value.code == "unexpected_response"
+    assert "cannot be matched" in str(err.value)
+    fewer = stretches.find(staged(["N2"] * 4), graded("gg"), stage="N2", min_epochs=1)
+    # Fewer letters than epochs is allowed: the epochs past the end are not graded.
+    assert [(r["startEpoch"], r["endEpoch"]) for r in fewer["stretches"]] == [(0, 1)]
 
 
 def test_find_refuses_grades_on_another_epoch_length() -> None:

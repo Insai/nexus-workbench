@@ -75,8 +75,12 @@ def _quality_summary(grades: str, start: int, end: int) -> dict[str, int]:
     }
 
 
-def _grades(stages: dict[str, Any], quality: Any) -> str | None:
-    """The per-epoch grade letters, or ``None`` when the recording was never graded."""
+def _grades(quality: Any, epoch: float, n_epochs: int) -> str | None:
+    """The per-epoch grade letters, or ``None`` when the recording was never graded.
+
+    ``epoch`` and ``n_epochs`` are the stages' epoch length and count. Fewer letters than
+    epochs is allowed (the rest count as not graded); more is refused.
+    """
     if not isinstance(quality, dict) or not quality.get("available"):
         return None
     letters = quality.get("perEpoch")
@@ -89,11 +93,16 @@ def _grades(stages: dict[str, Any], quality: Any) -> str | None:
             code="unexpected_response",
         )
     q_epoch = quality.get("epochSec")
-    s_epoch = stages.get("epochSec", 30)
-    if isinstance(q_epoch, (int, float)) and not isinstance(q_epoch, bool) and q_epoch != s_epoch:
+    if isinstance(q_epoch, (int, float)) and not isinstance(q_epoch, bool) and q_epoch != epoch:
         raise BridgeError(
-            f"The stages use {s_epoch:g} s epochs but the quality grades use {q_epoch:g} s, "
+            f"The stages use {epoch:g} s epochs but the quality grades use {q_epoch:g} s, "
             "so they cannot be matched epoch by epoch.",
+            code="unexpected_response",
+        )
+    if len(letters) > n_epochs:
+        raise BridgeError(
+            f"The workspace sent quality grades for {len(letters)} epochs but stages for "
+            f"{n_epochs}, so they cannot be matched epoch by epoch.",
             code="unexpected_response",
         )
     return letters
@@ -143,7 +152,7 @@ def find(
     else:
         need = min_epochs_for(DEFAULT_MIN_MINUTES if min_minutes is None else min_minutes, epoch)
 
-    grades = _grades(stages, quality)
+    grades = _grades(quality, epoch, len(codes))
     accepts = ACCEPTS[threshold]
     out: dict[str, Any] = {
         "source": source,
@@ -161,6 +170,7 @@ def find(
             found=0,
             stretches=[],
             truncated=False,
+            longestEpochs=0,
             reason=(
                 "This recording's signal quality was never graded, so no stretch can be "
                 "called clean. Pass quality=any to find stretches by stage alone."

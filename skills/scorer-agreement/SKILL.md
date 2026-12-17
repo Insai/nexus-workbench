@@ -50,7 +50,10 @@ One side can come from a Workbench recording. This needs sign-in with the `detai
 
 1. Find the recording with `list_recordings`. `machineAvailable` says machine staging
    exists. Optionally read it first with `get_stages` to see `nEpochs`, `epochSec` and the
-   model.
+   model. Read the stages from `stagesList`: one code per epoch, so its length is
+   `nEpochs`. `stageCounts` and `stageMinutes` give the totals. Do not split the
+   run-together `stages` string yourself; codes have one or two characters, and counting
+   characters gives the wrong number of epochs.
 2. Call `compare_hypnograms` with `recording_id`, `source` and the path of the other side
    only. Leave out `path_a` to make the workspace side the reference, or `path_b` to make
    it the other side. `source` is `machine` (the primary machine staging) or `mine` (the
@@ -62,6 +65,9 @@ One side can come from a Workbench recording. This needs sign-in with the `detai
 5. The file must cover the same epochs from the recording start. Run every alignment check
    above; Workbench epochs start at the recording start, and many exported hypnograms start
    at lights-off.
+6. To compare only a clean stretch of one stage (for example ten minutes of N2 with good
+   signal), find it with `find_stretches`. Do not write your own script over the stages
+   for it.
 
 If the tool answers that you are blinded on the recording, the machine staging is withheld
 by design. Do not try to infer it. Your own scoring (`source` `mine`) is never withheld.

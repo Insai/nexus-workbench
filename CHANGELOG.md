@@ -23,6 +23,18 @@ All notable changes to this package are listed here. The format follows
   server action. A blinded night returns `{"hidden": "blind"}` and quality is not read
   (INS-4652).
 
+### Fixed
+
+- The detail tools answer a malformed server reply with `unexpected_response` instead of
+  failing with an internal error or guessing. `find_stretches` no longer fails on a `null`
+  `epochSec`; an `nEpochs` that is not an integer (`null` or `3.0`) is refused, so the
+  epoch count check is never skipped; `available: true` with no `stages` is refused; and
+  `find_stretches` refuses quality grades for more epochs than the stages have (INS-4750).
+- `find_stretches` on a recording never graded now returns `longestEpochs` (0), so the
+  result has the same keys whether or not quality was graded (INS-4750).
+- The review-loop and scorer-agreement skills point agents to `stagesList` and
+  `find_stretches` instead of the run-together `stages` string (INS-4750).
+
 ## [0.2.2] - 2026-12-15
 
 ### Added
