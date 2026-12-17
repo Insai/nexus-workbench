@@ -47,6 +47,11 @@ a review task. It never claims that the marks are right.
 2. Analyse locally. For signal problems, `check_signal_quality` on the file; its
    `badSpans` give flat and railed stretches with times. For the researcher's own
    detector, use its output file. Agree thresholds before looking (the prereg skill).
+   To find where to look, such as a clean stretch of N2 for spindles, call
+   `find_stretches` with the stage. It gives each stretch's start and end in seconds from
+   the recording start. Do not write your own script over the stages for it. If you need
+   the stage of each epoch, read `stagesList` from `get_stages`, one code per epoch. Do
+   not split the run-together `stages` string yourself.
 3. Look at what exists. `list_marks` shows human marks, analysis rows and this token's
    earlier rows; page until `nextCursor` is null, since a page may hold fewer marks than
    asked and still go on. `list_layers` shows which layers ran. Do not propose a mark the token

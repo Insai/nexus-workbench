@@ -791,6 +791,14 @@ def workspace_tools(factory: ClientFactory) -> list[ToolSpec]:
                 return graded
             graded = _plain_names(graded)
         try:
+            # Both replies must be ones get_stages and get_quality would accept: a null,
+            # a float epoch count or a missing key is refused here, never guessed around.
+            _adapter(StagesResult).validate_python(bridge.with_stage_list(staged))
+            if graded is not None:
+                _adapter(QualityResult).validate_python(graded)
+        except (bridge.BridgeError, ValidationError):
+            return tool_error(SERVER_NOT_UNDERSTOOD, "unexpected_response")
+        try:
             result = stretches.find(
                 staged,
                 graded,

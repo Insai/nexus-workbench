@@ -822,8 +822,9 @@ Arguments: `id` (recording, required), `source` (`machine` or `mine`, default `m
 - `stageCounts` gives epochs per code and `stageMinutes` minutes per code (one decimal);
   every code is present, zero when absent. `epochSec` is the epoch length in seconds.
 - `nexus-workbench stages ID --json` prints the same keys.
-- A reply whose code count differs from `nEpochs` is refused as one this version does
-  not understand.
+- A reply whose code count differs from `nEpochs`, whose `nEpochs` is not an integer, or
+  that says `available: true` with no `stages`, is refused as one this version does not
+  understand.
 - `machine`: the primary machine staging and its `model`. Blinded:
   `{"source": "machine", "hidden": "blind"}`.
 - `mine`: your own scoring, its `status` (`in_progress` or `done`) and the 0-based epochs
@@ -878,11 +879,15 @@ Arguments: `id` (recording, required), `stage` (`W`, `N1`, `N2`, `N3` or `R`, re
   `truncated: true` when more than `max_count` do.
 - No stretch qualifies: `stretches` is `[]`, `reason` says why, and `longestEpochs` is the
   longest run that met the stage and quality rules (0 when none did). A recording never
-  graded, with `quality` other than `any`, returns no stretches and says so.
+  graded, with `quality` other than `any`, returns no stretches, says so, and has
+  `longestEpochs` 0. `longestEpochs` is present whenever `available` is true.
 - Blinded: `{"source": "machine", "hidden": "blind"}`, and quality is not read. Nothing is
   inferred. `available: false` with a `reason` when there are no stages.
 - An epoch past the end of `perEpoch` counts as not graded. Stages and quality with
-  different epoch lengths are refused.
+  different epoch lengths, or more quality letters than stage epochs, are refused.
+- A stages or quality reply that `get_stages` or `get_quality` would refuse (a `null`
+  field, a float epoch count, a missing key) is refused here too, as
+  `unexpected_response`.
 
 ## list_marks
 

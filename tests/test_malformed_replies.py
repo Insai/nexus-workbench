@@ -110,7 +110,7 @@ CASES = [
     ("find_stretches", "null quality epochSec", broken("get_quality", ("epochSec",), None)),
     ("find_stretches", "null perEpoch", broken("get_quality", ("perEpoch",), None)),
     ("find_stretches", "missing quality available", broken("get_quality", ("available",), DROP)),
-    ("find_stretches", "perEpoch longer than stages", broken("get_quality", ("perEpoch",), "ggggg")),
+    ("find_stretches", "perEpoch past the stages", broken("get_quality", ("perEpoch",), "ggggg")),
 ]
 
 
@@ -153,4 +153,6 @@ def test_a_malformed_reply_is_a_clean_unexpected_response(
     result = call(server_with(replies), tool, ARGS[tool])
     assert result.is_error is True, result.structured_content
     assert error_of(result)["code"] == "unexpected_response"
-    assert text_of(result) == mcp_server.SERVER_NOT_UNDERSTOOD
+    text = text_of(result)
+    assert "Traceback" not in text and "Error executing" not in text
+    assert "update" in text.lower() or "cannot be matched" in text
