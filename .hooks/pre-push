@@ -1,0 +1,47 @@
+#!/bin/bash
+# Pre-push hook: refuse a push whose DESTINATION is a protected branch.
+# Bypass (hotfix, and it is logged in your shell history): git push --no-verify
+#
+# ⚠ WHY THIS READS STDIN AND NOT `symbolic-ref HEAD` (INS-1743, 2026-08-24).
+#
+# The previous version tested the branch you were STANDING ON:
+#
+#     current_branch=$(git symbolic-ref --short HEAD)
+#     [ "$current_branch" = "main" ] && exit 1
+#
+# which is not what "block direct pushes to main" means, and is measurably backwards:
+#
+#   * on a feature branch, `git push origin HEAD:main` -> ALLOWED. That is the exact command
+#     the thing was supposed to stop, and the refspec form every driver and agent here uses.
+#   * on a branch named `main`, `git push origin HEAD:another-branch` -> BLOCKED, with the
+#     message "you're pushing directly to 'main'", which was false: the destination was
+#     `another-branch`. A guard that misreports what it caught teaches the wrong lesson twice.
+#
+# Both behaviours were measured in a throwaway clone before this rewrite, so the fix is aimed at
+# an observed defect rather than a suspected one. Git hands pre-push each ref on stdin as
+# `<local ref> <local sha> <remote ref> <remote sha>` — the remote ref is the destination, and it
+# is the only thing that answers the question the hook is named for.
+
+set -uo pipefail
+
+protected="refs/heads/main"
+blocked=""
+
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+    [ -z "${remote_ref:-}" ] && continue
+    if [ "$remote_ref" = "$protected" ]; then
+        blocked="$remote_ref"
+    fi
+done
+
+if [ -n "$blocked" ]; then
+    echo ""
+    echo "  HOLD UP — this push targets ${blocked#refs/heads/}, a protected branch."
+    echo ""
+    echo "  Open a PR instead. If this is a deliberate hotfix:"
+    echo "    git push --no-verify"
+    echo ""
+    exit 1
+fi
+
+exit 0

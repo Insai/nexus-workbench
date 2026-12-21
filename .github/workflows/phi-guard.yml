@@ -1,0 +1,63 @@
+name: PHI / secret / binary guard
+
+# INS-5166. nexus-workbench is PUBLIC: a pushed branch is public at once, so this
+# job and .hooks/pre-commit are the nets. Both run .hooks/phi-guard.sh, a
+# byte-identical copy of biomarker-portal's scripts/phi-guard/phi-guard.sh
+# (INS-4713), pinned by .hooks/phi-guard.pin. Never edit the copy: fix the
+# canonical guard and vendor it again. This repo exempts nothing
+# (.hooks/phi-guard.conf). Required on main.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # One changed byte in .hooks/phi-guard.sh (or its pin) turns this red.
+      - name: Guard sync check (vendored copy = pin)
+        run: bash .hooks/phi-guard.sh --check-sync
+      - name: Scan the change
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          if [ -z "$BASE" ] || [ -z "$HEAD" ]; then
+            echo "::error::phi-guard: no base or head sha for this event; refusing to pass without scanning"
+            exit 1
+          fi
+          echo "scanning $BASE..$HEAD"
+          bash .hooks/phi-guard.sh --range "$BASE" "$HEAD"
+      # The diff scan cannot see what is already committed. These hold for the
+      # whole tree.
+      - name: Whole-tree invariants
+        run: |
+          set -euo pipefail
+          fail=0
+          viol=$(git ls-files | git check-ignore --no-index --stdin || true)
+          if [ -n "$viol" ]; then
+            echo "::error::tracked files violate .gitignore:"; echo "$viol"; fail=1
+          fi
+          bin=$(git ls-files | grep -iE '\.(edf|bdf|rec|pt|pth|ckpt|onnx|joblib|pkl|npz|npy|h5|hdf5|fif)$' || true)
+          if [ -n "$bin" ]; then
+            echo "::error::signal or model binaries are tracked (this public repo keeps none):"; echo "$bin"; fail=1
+          fi
+          PAT='(^|[^A-Za-z])uid["'"'"' =:/-]{1,3}[A-Za-z0-9]{28}([^A-Za-z0-9]|$)'
+          uid=$(git grep -IlE "$PAT" || true)
+          if [ -n "$uid" ]; then
+            echo "::error::uid-context Firebase token in a tracked file (use a placeholder):"; echo "$uid"; fail=1
+          fi
+          [ "$fail" = "0" ] || exit 1
+          echo "whole tree: no ignore violations, no signal/model binaries, no uid-context tokens."

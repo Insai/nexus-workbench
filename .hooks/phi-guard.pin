@@ -1,0 +1,6 @@
+# Pin for the vendored PHI guard, .hooks/phi-guard.sh. Written by
+# biomarker-portal scripts/phi-guard/vendor.sh: never edit this file or the
+# guard by hand. `.hooks/phi-guard.sh --check-sync` (run in CI) fails when
+# the guard's sha256 differs from the one below.
+version 5
+sha256 475fb0c64fd289e72dd8ce0f358bfdc73986d2e5ce677c5d919e93c436d95830

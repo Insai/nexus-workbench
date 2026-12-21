@@ -14,6 +14,14 @@ uv sync
 
 `uv sync` creates `.venv` with the package and the dev tools.
 
+Then install the git hooks once:
+
+```sh
+.hooks/install.sh
+```
+
+This repository is public, so a pushed branch is public at once. The pre-commit hook blocks recordings and other signal files, personal data, and secrets before they reach a commit. CI runs the same guard and a gitleaks scan on every pull request. If the hook blocks you, change the file. Do not skip the hook.
+
 ## Check your change
 
 Run these from the repository root. All of them must pass before a pull request is
