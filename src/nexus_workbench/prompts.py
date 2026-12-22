@@ -46,7 +46,7 @@ PathArg = Annotated[
 def qc_edf_file(path: PathArg = f"{SAMPLE_DIR}/sample_night.edf") -> str:
     return (
         f"Check the signal quality of the EDF file {path}. First call inspect_edf to see its "
-        "format, length and channels. Then call check_signal_quality and tell me, which "
+        "format, length and channels. Then call check_signal_quality and tell me which "
         "channels look usable for sleep staging and which do not, and why, with the longest bad "
         f"stretches. {SHORT} {DATA_NOTE} {RESEARCH_USE}"
     )
@@ -63,8 +63,9 @@ def scorer_agreement(
     return (
         f"Compare two hypnograms of one night: {reference} as the reference and {other} as the "
         "other scorer. Call compare_hypnograms with path_a and path_b. Check "
-        "alignment first: if likelyShifted is true, say so and stop. Lead with Cohen's kappa, "
-        "then agreement, and name the stages the two confuse most. Do not over-read one "
+        "alignment first: if likelyShifted is true, say so and stop. If kappa is near "
+        "zero and it is false, ask whether both files are of the same night. Lead with "
+        "Cohen's kappa, then agreement, and name the stages the two confuse most. Do not over-read one "
         f"night. {SHORT} {DATA_NOTE} {RESEARCH_USE}"
     )
 

@@ -133,3 +133,23 @@ def test_disagreements_at_stage_changes_by_hand() -> None:
     assert r["allEpochsAtStageChangeShare"] == pytest.approx(2 / 9)
     assert st.stage_changes(a) == 1  # an unscored gap is not a change
     assert st.disagreements(a, a)["atStageChangeShare"] is None
+
+
+def test_alignment_does_not_call_two_unrelated_nights_shifted() -> None:
+    """The best of 40 shifts gains a little by chance, which is not a shifted copy."""
+    gained = 0
+    for seed in range(30):
+        r = st.alignment(_night(seed), _night(seed + 1000))
+        gained += r["bestShiftEpochs"] != 0
+        assert r["likelyShifted"] is False
+    assert gained > 15  # so the kappa floor is what decides
+
+
+def test_alignment_still_finds_a_shift_between_scorers_who_agree_moderately() -> None:
+    a = _night()
+    rng = np.random.default_rng(3)
+    noisy = np.where(rng.random(a.size) < 0.35, rng.integers(0, 5, a.size), a)
+    b = np.full(a.size, -1)
+    b[10:] = noisy[:-10]
+    r = st.alignment(a, b)
+    assert r["bestShiftEpochs"] == 10 and r["likelyShifted"] is True

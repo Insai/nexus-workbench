@@ -23,6 +23,8 @@ from nexus_workbench.local.events import (
 
 #: Positions examined per event that count as "close to linear". All pairs would be thousands.
 WORK_PER_EVENT = 5
+#: Documented limit for all shuffles together.
+SHUFFLE_WORK = 10_000_000
 
 
 def test_overlap_matching_with_a_tolerance() -> None:
@@ -165,6 +167,7 @@ def test_matching_stays_quick_with_a_long_reference_event(tmp_path: Path, work: 
     ref.write_text("0,28800\n" + "".join(f"{rng.uniform(0, 28790):.2f},5\n" for _ in range(2000)))
     r = api.compare_events(str(ref), str(cand))
     assert work[0] < WORK_PER_EVENT * 4001
+    assert sum(work[1:]) <= SHUFFLE_WORK
     assert r["shuffledNull"]["nShuffles"] >= 1
 
 
@@ -178,6 +181,7 @@ def test_matching_stays_quick_with_many_events_and_a_wide_tolerance(
     ref.write_text("".join(f"{rng.uniform(0, 28790):.2f},5\n" for _ in range(20_000)))
     r = api.compare_events(str(ref), str(cand), tolerance_sec=3600)
     assert work[0] < WORK_PER_EVENT * 40_000
+    assert sum(work[1:]) <= SHUFFLE_WORK
     null = r["shuffledNull"]
     assert 1 <= null["nShuffles"] < 200 and null["reduced"] is True
     assert r["matched"] > 19_000
@@ -199,6 +203,7 @@ def test_default_shuffles_all_run_on_an_ordinary_night(tmp_path: Path, work: lis
     )
     r = api.compare_events(str(ref), str(cand), recording_hours=8)
     assert work[0] < WORK_PER_EVENT * 6000
+    assert sum(work[1:]) <= SHUFFLE_WORK
     null = r["shuffledNull"]
     assert null["nShuffles"] == 200 and null["reduced"] is False
 
@@ -245,6 +250,7 @@ def test_matching_stays_quick_with_many_identical_long_reference_events(
     ref.write_text("0,28800\n" * 20_000)
     r = api.compare_events(str(ref), str(cand))
     assert work[0] < WORK_PER_EVENT * 40_000
+    assert sum(work[1:]) <= SHUFFLE_WORK
     assert r["matched"] == 20_000
 
 

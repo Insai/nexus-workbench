@@ -8,8 +8,9 @@ Usage:
 
 It needs Claude Code, signed in, and it uses your plan or API credit, so CI does not run it.
 Each case runs `claude -p` in a temporary project that holds this checkout's skills and a
-sample night. Your own settings and skills are not read and nothing outside that folder is
-written. A run is stopped as soon as a skill loads. Exit code 1 when a case fails.
+sample night. Your own settings and skills are not read. The agent may use this package's
+tools, which work on the sample night; Claude Code keeps its own state as usual. A run is
+stopped as soon as a skill loads. Exit code 1 when a case fails.
 
 It cannot see one cause of a skill not loading: a setting on your own computer that hides it.
 `nexus-workbench doctor` reports that.

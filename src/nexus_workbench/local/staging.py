@@ -19,6 +19,9 @@ MAX_SHIFT_EPOCHS = 20
 MIN_ALIGNMENT_EPOCHS = 60
 #: Kappa a shift must gain over no shift before the files are called shifted.
 SHIFT_KAPPA_GAIN = 0.05
+#: Kappa the best shift must reach. Two unrelated nights also gain a little from the best of 40
+#: shifts, but stay far below this.
+SHIFT_MIN_KAPPA = 0.4
 
 
 def confusion_matrix(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -110,7 +113,8 @@ def alignment(a: np.ndarray, b: np.ndarray) -> dict[str, Any]:
 
     Kappa is computed at every shift up to :data:`MAX_SHIFT_EPOCHS` either way. A positive
     ``bestShiftEpochs`` means ``b`` runs late: its epoch ``i + shift`` fits ``a``'s epoch ``i``.
-    The files are called shifted only when the best shift gains :data:`SHIFT_KAPPA_GAIN`.
+    The files are called shifted only when the best shift gains :data:`SHIFT_KAPPA_GAIN`
+    and reaches :data:`SHIFT_MIN_KAPPA`, so two unrelated nights are not.
     ``None`` values mean the night is too short, or kappa is undefined, so nothing is judged.
     """
     a = np.asarray(a, dtype=int)
@@ -137,7 +141,9 @@ def alignment(a: np.ndarray, b: np.ndarray) -> dict[str, Any]:
                 best, best_kappa = shift, k
     out["bestShiftEpochs"] = best
     out["kappaAtBestShift"] = best_kappa
-    out["likelyShifted"] = best != 0 and best_kappa - here >= SHIFT_KAPPA_GAIN
+    out["likelyShifted"] = (
+        best != 0 and best_kappa >= SHIFT_MIN_KAPPA and best_kappa - here >= SHIFT_KAPPA_GAIN
+    )
     return out
 
 

@@ -510,7 +510,7 @@ server is picked up by a new session. If they still do not show up, run
 `nexus-workbench setup` again.
 
 **The agent works without a skill.** Run `nexus-workbench doctor`. It says when a skill copy
-is old, missing, or hidden by `skillOverrides` in your Claude Code settings. A hidden skill
+is old, missing, or hidden by `skillOverrides` in your Claude Code settings (yours, or those of the folder you run it in). A hidden skill
 gives no error: the agent never sees it.
 
 **A detail or write tool does not show up.** The saved token lacks its scope. Run

@@ -940,6 +940,13 @@ def test_report_says_when_skill_copies_are_old_or_absent() -> None:
 def test_update_command_is_not_the_one_a_pinned_install_ignores() -> None:
     """setup installs ``nexus-workbench==X``; ``uv tool upgrade`` keeps that pin forever."""
     root = Path(__file__).resolve().parents[1]
-    files = [root / "README.md", *root.glob("src/**/*.py"), *root.glob("skills/*/SKILL.md")]
+    files = [
+        root / "README.md",
+        root / "SECURITY.md",
+        root / "llms-install.md",
+        *root.glob("docs/**/*.md"),
+        *root.glob("src/**/*.py"),
+        *root.glob("skills/*/SKILL.md"),
+    ]
     for path in files:
         assert "uv tool upgrade nexus-workbench" not in path.read_text(encoding="utf-8"), path
