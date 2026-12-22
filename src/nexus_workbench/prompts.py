@@ -65,8 +65,8 @@ def scorer_agreement(
         "other scorer. Call compare_hypnograms with path_a and path_b. Check "
         "alignment first: if likelyShifted is true, say so and stop. If kappa is near "
         "zero and it is false, ask whether both files are of the same night. Lead with "
-        "Cohen's kappa, then agreement, and name the stages the two confuse most. Do not over-read one "
-        f"night. {SHORT} {DATA_NOTE} {RESEARCH_USE}"
+        "Cohen's kappa, then agreement, and name the stages the two confuse most. Do not "
+        f"over-read one night. {SHORT} {DATA_NOTE} {RESEARCH_USE}"
     )
 
 
