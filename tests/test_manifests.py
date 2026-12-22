@@ -139,5 +139,8 @@ def test_marketplace_serves_a_released_version() -> None:
     (plugin,) = json.loads(path.read_text(encoding="utf-8"))["plugins"]
     ref = plugin["source"]["ref"]
     assert ref.startswith("v") and "dev" not in ref
-    heading = bump_version.changelog_heading(ref[1:], ROOT)
-    assert heading is not None and "unreleased" not in heading.lower()
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    dated = re.findall(r"^## \[([\d.]+)\] \S+ \d{4}-\d\d-\d\d", changelog, flags=re.MULTILINE)
+    # The release commit itself still serves the version before it, which PyPI has.
+    allowed = dated[:1] if "dev" in __version__ else dated[:2]
+    assert ref[1:] in allowed

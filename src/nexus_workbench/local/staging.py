@@ -118,8 +118,9 @@ def alignment(a: np.ndarray, b: np.ndarray) -> dict[str, Any]:
     Kappa is computed at every shift up to :data:`MAX_SHIFT_EPOCHS` either way. A positive
     ``bestShiftEpochs`` means ``b`` runs late: its epoch ``i + shift`` fits ``a``'s epoch ``i``.
     The files are called shifted only when the best shift gains :data:`SHIFT_KAPPA_GAIN`
-    and reaches :data:`SHIFT_MIN_KAPPA`, so two unrelated nights are not.
-    ``None`` values mean the night is too short, or kappa is undefined, so nothing is judged.
+    and reaches :data:`SHIFT_MIN_KAPPA`, which two unrelated nights seldom do.
+    ``None`` values mean too few epochs are scored in both files, or kappa is undefined.
+    ``likelyShifted`` alone is ``None`` with fewer than :data:`SHIFT_MIN_STAGE_CHANGES` changes.
     """
     a = np.asarray(a, dtype=int)
     b = np.asarray(b, dtype=int)
@@ -129,8 +130,9 @@ def alignment(a: np.ndarray, b: np.ndarray) -> dict[str, Any]:
         "kappaAtBestShift": None,
         "likelyShifted": None,
     }
-    here = kappa_from_confusion(confusion_matrix(a, b))
-    if here is None:
+    as_given = confusion_matrix(a, b)
+    here = kappa_from_confusion(as_given)
+    if here is None or int(as_given.sum()) < MIN_ALIGNMENT_EPOCHS:
         return out
     best, best_kappa = 0, here
     for size in range(1, MAX_SHIFT_EPOCHS + 1):
@@ -145,7 +147,9 @@ def alignment(a: np.ndarray, b: np.ndarray) -> dict[str, Any]:
                 best, best_kappa = shift, k
     out["bestShiftEpochs"] = best
     out["kappaAtBestShift"] = best_kappa
-    if min(stage_changes(a), stage_changes(b)) < SHIFT_MIN_STAGE_CHANGES:
+    # Changes that count are those the comparison sees: where both files are scored.
+    both = (a >= 0) & (b >= 0)
+    if min(stage_changes(np.where(both, x, UNSCORED)) for x in (a, b)) < SHIFT_MIN_STAGE_CHANGES:
         return out
     out["likelyShifted"] = (
         best != 0 and best_kappa >= SHIFT_MIN_KAPPA and best_kappa - here >= SHIFT_KAPPA_GAIN

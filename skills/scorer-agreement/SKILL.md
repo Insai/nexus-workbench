@@ -44,7 +44,8 @@ come from misaligned files, not from the scorers, so check alignment first.
    (`bestShiftEpochs`; positive means `b` runs late) and both kappas, and ask before using
    any number. A shifted copy is a new file the researcher should make and name. A
    best shift of 20 or -20 is the edge of the search: the true shift may be larger, even when `likelyShifted` is `false`. `null`
-   means it could not be judged: fewer than about 260 epochs scored in both files, or kappa undefined.
+   means it could not be judged: fewer than about 260 epochs scored in both files, kappa undefined, or fewer than 5 stage
+   changes in a file.
    When kappa is near zero and `likelyShifted` is `false`, ask whether both files are of
    the same night.
 
@@ -93,7 +94,7 @@ by design. Do not try to infer it. Your own scoring (`source` `mine`) is never w
 | `perStage` | For `W`, `N1`, `N2`, `N3`, `R`: `precision`, `recall`, `f1`, `epochsA`, `epochsB`, `agreed`. A rate with a zero denominator is `null`. |
 | `confusion` | `rows` is `a`, `columns` is `b`, `labels` gives the order, `matrix` the counts. |
 | `alignment` | `bestShiftEpochs`, `kappaAtBestShift` and `likelyShifted`: whether moving `b` by whole epochs fits better. |
-| `stageChanges` | Stage changes in `a` and in `b`. Many more on one side means that side scores in shorter bouts. |
+| `stageChanges` | Stage changes in `a` and in `b`. Each file is counted on its own, so compare the two only when both scored nearly the same epochs; then many more on one side means shorter bouts there. |
 | `disagreements` | `epochs` that differ, and how many sit `atStageChange` (next to a stage change in `a`). Compare `atStageChangeShare` with `allEpochsAtStageChangeShare`, the same share for all epochs: only a clearly higher share means the disagreement gathers at transitions. |
 | `stageMinutes` | Minutes per stage for each side, including `unscored`. |
 | `firstColumn` | How each file's first column was read, for `a` and `b`: `stage`, `epoch_index`, `onset_seconds` (rows taken in order) or `ignored` (a header named another column; rows taken in order). |
