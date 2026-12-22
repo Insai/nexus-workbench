@@ -51,8 +51,8 @@ numbers made the same way.
    - `channels`: default is channels whose label looks like EEG; at most 32. When no
      channel looks like EEG, every voltage channel is used.
    - `epoch_sec`: default 30. Must match the hypnogram.
-   - `same_epochs`: set it to `true` whenever channels will be compared with each other
-     (left with right, frontal with occipital). It uses only epochs ok on every channel.
+   - `same_epochs`: set it to `true` whenever the answer shows more than one channel; people
+     compare channels they see side by side. It uses only epochs ok on every channel.
      A channel that is bad for long takes its epochs from all of them, so leave such a
      channel out with `channels` first.
    - `bands`: at most 8 custom bands, as `{"name": [low Hz, high Hz], ...}` or

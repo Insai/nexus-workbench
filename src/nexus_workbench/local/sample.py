@@ -22,12 +22,12 @@ FS = 100
 EPOCH_SEC = 30
 #: The files :func:`make_sample_night` writes.
 FILE_NAMES = (
-    "sample_README.md",
     "sample_night.edf",
     "sample_hypnogram.csv",
     "sample_hypnogram_scorer2.txt",
     "sample_events_reference.csv",
     "sample_events_candidate.json",
+    "sample_README.md",
 )
 LABELS = ("C3-M2", "C4-M1", "E1-M2", "Chin1-Chin2")
 _W, _N1, _N2, _N3, _R = range(5)

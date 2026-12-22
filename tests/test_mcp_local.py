@@ -62,6 +62,8 @@ def test_local_tools_are_listed_closed_world_with_schemas() -> None:
         assert tool.output_schema and tool.output_schema["type"] == "object"
     assert tools["inspect_edf"].input_schema["required"] == ["path"]
     assert set(tools["compare_events"].input_schema["properties"]) == {
+        "hypnogram_path",
+        "epoch_sec",
         "reference_path",
         "candidate_path",
         "min_overlap",
