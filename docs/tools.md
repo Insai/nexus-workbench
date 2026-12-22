@@ -470,6 +470,13 @@ YASA also needs the OpenMP library, which its packages do not bring. On a Mac wi
 tool answers `addon_required` with `brew install libomp`; on Debian or Ubuntu, with `sudo
 apt-get install libgomp1`.
 
+**How well it agrees with people.** On eight nights of the public Sleep-EDF set (the first night
+of subjects 0 to 7, from 30 minutes before sleep to 30 minutes after), with the default channels,
+kappa against the human scoring was 0.67 to 0.83 (mean 0.77). N1 was the weakest stage (mean F1
+0.45). Total sleep time came out about 20 minutes shorter on average. Those nights have a frontal
+EEG (Fpz-Cz), not the central one YASA learned from, and healthy adults only. Compare it with a
+scorer on your own recordings before you rely on it.
+
 Arguments:
 
 - `path` (text): the EDF file, unfiltered. YASA filters by itself.
