@@ -304,7 +304,7 @@ numbers), one of two channels and two of five stages shown:
   `null` powers.
 - `epochs.sameOnEveryChannel` is `false` when the channels rest on different epochs. Then a
   difference between channels can come from the epochs and not the signal; use `same_epochs`.
-  `okOnEveryChannel` counts the epochs it would leave. When it would leave none although each channel has some, the call is
+  `okOnEveryChannel` counts the epochs it would leave. When it would leave none although at least one channel has some, the call is
   an error that names the channel with the fewest ok epochs.
 - `byStage` and `hypnogram` are present only with a hypnogram (`hypnogram` is `null` without).
 - `bandsAboveNyquist` is per channel: it lists the bands whose upper edge is above half that
@@ -381,7 +381,7 @@ Output:
   epoch `i` of `a`. `likelyShifted` is `true` when the best shift reaches kappa 0.4 and
   gains at least 0.05. Two different nights gain a little from the best of 40 shifts too, but
   stay well below 0.4. A best shift of 20 or -20 is the edge of the search, so the true shift
-  may be larger. The values are `null` when a shift would leave fewer than 60 compared epochs
+  may be larger. The values are `null` when a shift would leave fewer than 240 compared epochs
   or kappa is undefined. Nothing is moved: every other number is for the files as given.
 - `stageChanges` counts changes between neighbouring scored epochs.
 - `disagreements.atStageChange` counts the epochs that differ right before or after a stage

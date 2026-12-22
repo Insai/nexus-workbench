@@ -15,8 +15,9 @@ STAGES = ("W", "N1", "N2", "N3", "R")
 UNSCORED = -1
 #: Largest shift tried by :func:`alignment`, in epochs either way.
 MAX_SHIFT_EPOCHS = 20
-#: Fewer compared epochs than this and :func:`alignment` does not judge.
-MIN_ALIGNMENT_EPOCHS = 60
+#: Compared epochs every shift must leave (two hours of 30 s epochs). In a shorter recording two
+#: unrelated files can agree by chance at one of the shifts.
+MIN_ALIGNMENT_EPOCHS = 240
 #: Kappa a shift must gain over no shift before the files are called shifted.
 SHIFT_KAPPA_GAIN = 0.05
 #: Kappa the best shift must reach. Two unrelated nights also gain a little from the best of 40

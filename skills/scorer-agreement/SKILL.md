@@ -43,8 +43,8 @@ come from misaligned files, not from the scorers, so check alignment first.
    epochs either way. If `likelyShifted` is `true`, lead with that, say the shift
    (`bestShiftEpochs`; positive means `b` runs late) and both kappas, and ask before using
    any number. A shifted copy is a new file the researcher should make and name. A
-   best shift of 20 or -20 is the edge of the search: the true shift may be larger. `null`
-   means it could not be judged: too few epochs scored in both files, or kappa undefined.
+   best shift of 20 or -20 is the edge of the search: the true shift may be larger, even when `likelyShifted` is `false`. `null`
+   means it could not be judged: fewer than about 260 epochs scored in both files, or kappa undefined.
    When kappa is near zero and `likelyShifted` is `false`, ask whether both files are of
    the same night.
 

@@ -117,7 +117,7 @@ def test_alignment_leaves_ordinary_disagreement_alone() -> None:
 
 
 def test_alignment_does_not_judge_a_short_or_undefined_night() -> None:
-    a = _night()[:70]
+    a = _night()[:250]
     assert st.alignment(a, a)["likelyShifted"] is None
     same = np.full(600, 2)
     assert st.alignment(same, same)["bestShiftEpochs"] is None  # kappa is undefined
