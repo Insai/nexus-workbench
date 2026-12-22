@@ -213,6 +213,17 @@ researcher uses the Connect an agent page in Workbench.
 
 ## Report
 
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+Connected to <workspace name>, or: not connected, because <what the tool said>.
+Caveat: <what the token cannot do, or none>.
+Next: <one command or page>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
+
 ```
 Workbench: connected to <workspace name> as <role>; scopes <scopes>; token expires <expiresAt>.
 Or: not connected. Reason: <what the tool said>. Next step for you: <one command or page>.

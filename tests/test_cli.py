@@ -1291,6 +1291,7 @@ def test_sample_then_qc(tmp_path: Path, capsys) -> None:
     out = capsys.readouterr().out
     written = sorted(p.name for p in out_dir.iterdir())
     assert written == [
+        "sample_README.md",
         "sample_events_candidate.json",
         "sample_events_reference.csv",
         "sample_hypnogram.csv",

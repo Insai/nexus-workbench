@@ -877,3 +877,69 @@ def test_unreadable_token_after_login_is_reported(
     code, out, err = run(agent="claude", no_login=False, login=lambda client, scopes: 0)
     assert code == 0, err
     assert "could not read the saved token" in err
+
+
+# -- skills a setting hides, and stale copies ---------------------------------------------
+
+
+def _install_skills(root: Path) -> list[str]:
+    runner = setup_cmd.Runner(dry_run=False, out=io.StringIO())
+    skills = setup_cmd.list_skills(setup_cmd.packaged_skills_dir())
+    for skill in skills:
+        setup_cmd.install_skill(runner, skill, root)
+    return [s.name for s in skills]
+
+
+def _overrides(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"skillOverrides": value}))
+
+
+def test_report_names_the_skills_a_setting_hides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    root = setup_cmd.claude_skills_dir()
+    names = _install_skills(root)
+    assert setup_cmd.skills_report("claude") == [f"Skills: {len(names)} of {len(names)} in {root}"]
+    settings = root.parent / "settings.json"
+    _overrides(
+        settings,
+        {
+            "signal-qc": "off",
+            "scorer-agreement": "user-invocable-only",
+            "prereg": "name-only",
+            "someone-elses": "off",
+        },
+    )
+    line = setup_cmd.skills_report("claude")[-1]
+    assert f"2 of {len(names)} skills are hidden" in line and str(settings) in line
+    assert "scorer-agreement, signal-qc" in line
+    assert "prereg" not in line and "someone-elses" not in line
+    # A project setting is stronger than the user's.
+    _overrides(tmp_path / ".claude" / "settings.json", {"signal-qc": "on"})
+    assert "1 of" in setup_cmd.skills_report("claude")[-1]
+
+
+@pytest.mark.parametrize("text", ["not json", "[]", '{"skillOverrides": ["signal-qc"]}'])
+def test_odd_settings_are_ignored(text: str) -> None:
+    path = setup_cmd.claude_skills_dir().parent / "settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    assert setup_cmd.hidden_claude_skills(["signal-qc"]) == {}
+
+
+def test_report_says_when_skill_copies_are_old_or_absent() -> None:
+    root = setup_cmd.claude_skills_dir()
+    assert "none from setup" in setup_cmd.skills_report("claude")[0]
+    _install_skills(root)
+    (root / "signal-qc" / setup_cmd.MARKER).write_text("0.1.0\n")
+    assert "from version 0.1.0" in setup_cmd.skills_report("claude")[1]
+
+
+def test_update_command_is_not_the_one_a_pinned_install_ignores() -> None:
+    """setup installs ``nexus-workbench==X``; ``uv tool upgrade`` keeps that pin forever."""
+    root = Path(__file__).resolve().parents[1]
+    files = [root / "README.md", *root.glob("src/**/*.py"), *root.glob("skills/*/SKILL.md")]
+    for path in files:
+        assert "uv tool upgrade nexus-workbench" not in path.read_text(encoding="utf-8"), path

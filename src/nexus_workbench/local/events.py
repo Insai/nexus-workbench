@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 from bisect import bisect_left
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -237,6 +237,7 @@ class EventScore:
     recall: float | None
     f1: float | None
     false_positives_per_hour: float | None
+    match: MatchResult = field(default_factory=lambda: MatchResult([], [], []), repr=False)
 
 
 def f1_score(precision: float | None, recall: float | None) -> float:
@@ -274,7 +275,81 @@ def score_events(
         recall=recall,
         f1=f1,
         false_positives_per_hour=fph,
+        match=mr,
     )
+
+
+def timing(
+    pred: Sequence[Event], truth: Sequence[Event], pairs: Sequence[tuple[int, int]]
+) -> dict[str, float | None] | None:
+    """How well matched pairs line up; ``None`` with no pairs.
+
+    Offsets are candidate minus reference, so a positive one means the candidate is late.
+    Overlap is intersection over union of the two events as given, without ``tolerance_sec``.
+    A pair of zero-length events has no union and is left out of the overlap numbers.
+    """
+    if not pairs:
+        return None
+    p = np.array([(pred[i].onset_sec, pred[i].end_sec) for i, _ in pairs])
+    t = np.array([(truth[j].onset_sec, truth[j].end_sec) for _, j in pairs])
+    offset = p[:, 0] - t[:, 0]
+    longer = (p[:, 1] - p[:, 0]) - (t[:, 1] - t[:, 0])
+    inter = np.clip(np.minimum(p[:, 1], t[:, 1]) - np.maximum(p[:, 0], t[:, 0]), 0, None)
+    union = (p[:, 1] - p[:, 0]) + (t[:, 1] - t[:, 0]) - inter
+    iou = inter[union > 0] / union[union > 0]
+    return {
+        "onsetOffsetMedianSec": float(np.median(offset)),
+        "onsetOffsetP5Sec": float(np.percentile(offset, 5)),
+        "onsetOffsetP95Sec": float(np.percentile(offset, 95)),
+        "durationDifferenceMedianSec": float(np.median(longer)),
+        "overlapMedian": float(np.median(iou)) if iou.size else None,
+        "overlapAtLeastHalfShare": float(np.mean(iou >= 0.5)) if iou.size else None,
+    }
+
+
+def by_stage(
+    pred: Sequence[Event],
+    truth: Sequence[Event],
+    match: MatchResult,
+    stages: np.ndarray,
+    epoch_sec: float,
+    names: Sequence[str],
+) -> dict[str, dict[str, float | int | None]]:
+    """The one whole-night match split by sleep stage.
+
+    An event belongs to the stage of the epoch holding its midpoint. A matched pair counts in
+    its reference event's stage, so each stage's counts add up to the whole night's. Events in
+    unscored epochs or past the hypnogram's end count under ``unscored``.
+    """
+    stages = np.asarray(stages, dtype=int)
+    minutes = [float((stages == k).sum()) * epoch_sec / 60 for k in range(len(names))]
+    minutes.append(float((stages < 0).sum()) * epoch_sec / 60)
+
+    def stage(e: Event) -> int:
+        k = int((e.onset_sec + e.end_sec) / 2 // epoch_sec)
+        return int(stages[k]) if 0 <= k < stages.size and stages[k] >= 0 else len(names)
+
+    counts = np.zeros((len(names) + 1, 3), dtype=int)  # matched, missed, extra
+    for _, j in match.pairs:
+        counts[stage(truth[j]), 0] += 1
+    for j in match.missed:
+        counts[stage(truth[j]), 1] += 1
+    for i in match.extra:
+        counts[stage(pred[i]), 2] += 1
+    out: dict[str, dict[str, float | int | None]] = {}
+    for k, name in enumerate((*names, "unscored")):
+        tp, fn, fp = (int(v) for v in counts[k])
+        out[name] = {
+            "minutes": minutes[k],
+            "matched": tp,
+            "missed": fn,
+            "extra": fp,
+            "precision": tp / (tp + fp) if tp + fp else None,
+            "recall": tp / (tp + fn) if tp + fn else None,
+            "f1": 2 * tp / (2 * tp + fn + fp) if tp + fn + fp else None,
+            "falsePositivesPerHour": fp / (minutes[k] / 60) if minutes[k] else None,
+        }
+    return out
 
 
 def shuffled_null(

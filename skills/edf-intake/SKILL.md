@@ -85,6 +85,17 @@ what the study expects and the researcher has not explained it.
 
 ## Report
 
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+<durationSec / 3600 rounded to 0.1> h <format>, <nChannels> channels: <EEG, EOG and EMG labels>.
+Caveat: <the one that matters: a gap, an unclear channel, an odd range>.
+Next: <one step or question>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
+
 ```
 File <recordingId>: <format>, <durationSec / 3600 rounded to 0.1> h, <nChannels> channels.
 EEG: <label (reference), rate Hz> ...   EOG: ...   EMG: ...   Other: ...

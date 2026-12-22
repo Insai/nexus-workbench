@@ -20,6 +20,9 @@ A token reads, and nothing more, unless you ask for more scopes when you sign in
 open the account menu, choose Connect an agent, then Request agent access. The local tools
 work without it.
 
+This page describes the `main` branch. [CHANGELOG.md](CHANGELOG.md) marks what is not on
+PyPI yet as unreleased.
+
 For research use only. Not for clinical decision-making.
 
 ## Install
@@ -45,7 +48,7 @@ nexus-workbench qc nexus-sample/sample_night.edf
 ```
 
 `sample` writes a synthetic night into `./nexus-sample/`: an EDF file, two scorers'
-hypnograms and two event files. Nothing in it comes from a recording. `qc` prints the
+hypnograms, two event files and `sample_README.md`, which lists the planted faults. Nothing in it comes from a recording. `qc` prints the
 file's format and length, and one row per channel with the share of ok, suspect, flat and
 railed epochs.
 
@@ -307,9 +310,9 @@ Inputs, outputs, methods and a Python example are in [docs/tools.md](docs/tools.
 |---|---|
 | `inspect_edf` | Format, duration and channels of an EDF or EDF+ file. |
 | `check_signal_quality` | Per channel, how many epochs are ok, suspect, flat or railed, and the longest bad stretches. |
-| `compute_band_power` | Delta, theta, alpha, sigma and beta power per EEG channel over clean epochs, and per sleep stage with a hypnogram. |
-| `compare_hypnograms` | Agreement, Cohen's kappa, per-stage precision, recall and F1, and the confusion matrix for two hypnograms of one night. |
-| `compare_events` | One-to-one matching of candidate events to reference events, with precision, recall, F1 and a shuffled null. |
+| `compute_band_power` | Delta, theta, alpha, sigma and beta power per EEG channel over clean epochs, and per sleep stage with a hypnogram. `same_epochs` makes channels rest on the same epochs, so they can be compared. |
+| `compare_hypnograms` | Agreement, Cohen's kappa, per-stage precision, recall and F1, and the confusion matrix for two hypnograms of one night. Also says whether one file is shifted, and whether disagreements sit at stage changes. |
+| `compare_events` | One-to-one matching of candidate events to reference events, with precision, recall, F1 and a shuffled null. Also how late or early matched events are, how well they overlap, and results per sleep stage with a hypnogram. |
 | `preprocess` | Writes a new EDF: band-pass, 50 or 60 Hz notch, resample and channel choice. Never changes the input. A notch or high edge at or above half a channel's sample rate is skipped on that channel and listed in `notes`. |
 
 Only `preprocess` writes, and only a new file; the other local tools write nothing.
@@ -321,8 +324,8 @@ events stand in, and `label` picks the kind. That needs sign-in with `detail`, a
 Workbench. For example, in Claude Code: "Compare ./my_scoring.csv with the machine staging
 of recording e_123".
 
-`nexus-workbench sample` writes `sample_night.edf`, two hypnograms and two event files
-into `./nexus-sample/` (`--out` picks another folder, `--hours` the length). If sample
+`nexus-workbench sample` writes `sample_night.edf`, two hypnograms, two event files and
+`sample_README.md` (what was planted, as an answer key) into `./nexus-sample/` (`--out` picks another folder, `--hours` the length). If sample
 files are already in the folder it stops and changes nothing; add `--force` to replace
 them.
 
@@ -404,7 +407,8 @@ have switched on agent writes.
 ## Skills
 
 The skills tell your agent how to use the tools well and what not to conclude
-from them. `setup` copies them into your agent's skills folder.
+from them. Answers are short by default (the result, one caveat, the next step); ask for the
+full report to get every number. `setup` copies them into your agent's skills folder.
 
 | Skill | Use it to |
 |---|---|
@@ -476,9 +480,11 @@ See [SECURITY.md](SECURITY.md) to report a vulnerability.
 ## Update
 
 ```sh
-uv tool upgrade nexus-workbench
-nexus-workbench setup
+uv tool install nexus-workbench@latest
+nexus-workbench setup --no-login
 ```
+
+`uv tool upgrade` does not work here: `setup` installs an exact version, and uv keeps it.
 
 The second line refreshes the skill copies in your agent's skills folder. It changes
 nothing else that is already in place. Check [CHANGELOG.md](CHANGELOG.md) for what
@@ -502,6 +508,10 @@ agent has the `nexus` server registered.
 server is picked up by a new session. If they still do not show up, run
 `nexus-workbench doctor`. If it says the server is not registered, run
 `nexus-workbench setup` again.
+
+**The agent works without a skill.** Run `nexus-workbench doctor`. It says when a skill copy
+is old, missing, or hidden by `skillOverrides` in your Claude Code settings. A hidden skill
+gives no error: the agent never sees it.
 
 **A detail or write tool does not show up.** The saved token lacks its scope. Run
 `nexus-workbench whoami` to see the scopes, sign in again with the scopes you need (for

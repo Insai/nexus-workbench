@@ -34,7 +34,8 @@ TIMEOUT_SECONDS = 2.0
 #: How long one answer from PyPI (or one failed attempt) is kept.
 CHECK_EVERY_SECONDS = 24 * 3600
 CACHE_FILE = "update-check.json"
-UPGRADE = "uv tool upgrade nexus-workbench"
+#: Not ``uv tool upgrade``: setup installs an exact version, and uv keeps that pin on upgrade.
+UPGRADE = "uv tool install nexus-workbench@latest"
 
 _RELEASE = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 
@@ -133,7 +134,8 @@ def notice_for(latest: str | None, current: str = __version__) -> str | None:
 def agent_notice(notice: str) -> str:
     """The notice as an MCP tool result carries it."""
     return (
-        f"Notice: {notice} To update, the researcher runs `{UPGRADE}` in a terminal, then "
+        f"Notice: {notice} To update, the researcher runs `{UPGRADE}` and "
+        "`nexus-workbench setup --no-login` in a terminal, then "
         "restarts the agent session. Mention this once; it needs no other action."
     )
 

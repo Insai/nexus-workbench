@@ -49,7 +49,7 @@ def split_stages(stages: str) -> list[str]:
     if not isinstance(stages, str) or not STAGES_SHAPE.match(stages):
         raise BridgeError(
             "The workspace sent a stage sequence this version does not understand. "
-            "Update with `uv tool upgrade nexus-workbench`, then try again.",
+            "Update with `uv tool install nexus-workbench@latest`, then try again.",
             code="unexpected_response",
         )
     return STAGE_CODE.findall(stages)
@@ -78,13 +78,13 @@ def checked_codes(result: dict[str, Any]) -> list[str]:
     if "nEpochs" in result and (not isinstance(n, int) or isinstance(n, bool)):
         raise BridgeError(
             "The workspace sent an epoch count this version does not understand. "
-            "Update with `uv tool upgrade nexus-workbench`, then try again.",
+            "Update with `uv tool install nexus-workbench@latest`, then try again.",
             code="unexpected_response",
         )
     if n is not None and n != len(codes):
         raise BridgeError(
             f"The workspace said {n} epochs but sent {len(codes)} stage codes. "
-            "Update with `uv tool upgrade nexus-workbench`, then try again.",
+            "Update with `uv tool install nexus-workbench@latest`, then try again.",
             code="unexpected_response",
         )
     return codes
@@ -107,7 +107,7 @@ def with_stage_list(result: Any) -> Any:
         if result.get("available"):
             raise BridgeError(
                 "The workspace said stages are available but sent none. "
-                "Update with `uv tool upgrade nexus-workbench`, then try again.",
+                "Update with `uv tool install nexus-workbench@latest`, then try again.",
                 code="unexpected_response",
             )
         return result
@@ -163,7 +163,7 @@ def fetch_events(
         if not isinstance(got, list):
             raise BridgeError(
                 "The workspace sent events this version does not understand. "
-                "Update with `uv tool upgrade nexus-workbench`, then try again.",
+                "Update with `uv tool install nexus-workbench@latest`, then try again.",
                 code="unexpected_response",
             )
         rows.extend(e for e in got if isinstance(e, dict))

@@ -3,7 +3,7 @@
   "name": "io.github.Insai/nexus-workbench",
   "title": "Insai Workbench",
   "description": "Sleep-EEG tools: EDF quality, band power and scorer agreement, plus Workbench reads.",
-  "version": "0.2.2",
+  "version": "0.3.0.dev0",
   "websiteUrl": "https://insai.tech/workbench",
   "repository": {
     "url": "https://github.com/Insai/nexus-workbench",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "nexus-workbench",
-      "version": "0.2.2",
+      "version": "0.3.0.dev0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

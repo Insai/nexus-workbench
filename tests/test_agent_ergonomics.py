@@ -449,7 +449,7 @@ def test_notice_is_added_to_one_tool_result(check_on: Path, api: FakeAPI) -> Non
     assert notices == [
         update_check.agent_notice(f"nexus-workbench 99.0.0 is available (this is {__version__}).")
     ]
-    assert "uv tool upgrade nexus-workbench" in notices[0]
+    assert "uv tool install nexus-workbench@latest" in notices[0]
     # The structured copy is untouched.
     assert error_of(results[1])["code"] == "not_signed_in"
 
@@ -464,4 +464,4 @@ def test_doctor_prints_the_notice(
     cli.main(["doctor"])
     out = capsys.readouterr().out
     assert "Update: nexus-workbench 99.0.0 is available" in out
-    assert "uv tool upgrade nexus-workbench" in out
+    assert "uv tool install nexus-workbench@latest" in out

@@ -232,7 +232,12 @@ Arguments:
   trailing epochs are ignored.
 - `epoch_sec` (number, default 30).
 - `bands` (optional): `{"name": [low Hz, high Hz], ...}` or
-  `[{"name": ..., "lowHz": ..., "highHz": ...}, ...]`, up to 8 bands. Default:
+  `[{"name": ..., "lowHz": ..., "highHz": ...}, ...]`, up to 8 bands. Default: the table
+  below.
+- `same_epochs` (true or false, default false): use only epochs classed `ok` on every channel
+  in the call. Set it to compare channels with each other.
+
+Default bands:
 
 | Band | Range (Hz) |
 |---|---|
@@ -272,6 +277,7 @@ numbers), one of two channels and two of five stages shown:
     "relative": "band power over power from the lowest to the highest band edge",
     "average": "mean over epochs classed ok by check_signal_quality"
   },
+  "epochs": {"rule": "ok on each channel", "okOnEveryChannel": 940, "sameOnEveryChannel": false},
   "channelsChosen": "channels that look like EEG",
   "channels": [
     {"index": 2, "label": "C4-M1", "type": "eeg", "epochsTotal": 960, "epochsUsed": 940,
@@ -296,6 +302,10 @@ numbers), one of two channels and two of five stages shown:
   `byStage` gives the same per stage (`W`, `N1`, `N2`, `N3`, `R`); unscored epochs count in
   the overall numbers but in no stage. A stage with no usable epochs has `epochs: 0` and
   `null` powers.
+- `epochs.sameOnEveryChannel` is `false` when the channels rest on different epochs. Then a
+  difference between channels can come from the epochs and not the signal; use `same_epochs`.
+  `okOnEveryChannel` counts the epochs it would leave. When it would leave none, the call is
+  an error that names the channel with the fewest ok epochs.
 - `byStage` and `hypnogram` are present only with a hypnogram (`hypnogram` is `null` without).
 - `bandsAboveNyquist` is per channel: it lists the bands whose upper edge is above half that
   channel's sample rate, and it is absent when no band is cut. A band that starts at or above
@@ -309,7 +319,8 @@ sum of spectral bins, it reads a few percent above tools that integrate the dens
 trapezoid or Simpson rule. Numbers are means
 over the usable epochs; relative power is mean band power over mean power from the lowest
 band edge to the highest, so with the default contiguous bands the relative powers sum to 1.
-Epochs a quality check classes as anything but `ok` are left out, channel by channel.
+Epochs a quality check classes as anything but `ok` are left out, channel by channel, or on
+every channel at once with `same_epochs`.
 
 Limits: at most 32 channels per call (`truncated`) and at most 8 bands (more is an error).
 Only voltage channels.
@@ -317,7 +328,8 @@ Only voltage channels.
 ## compare_hypnograms
 
 Epoch-by-epoch agreement between two hypnograms of the same night: raw agreement, Cohen's
-kappa, per-stage precision, recall and F1, and the confusion matrix. `a` is treated as the
+kappa, per-stage precision, recall and F1, the confusion matrix, a check for a shifted file
+and where the disagreements sit. `a` is treated as the
 reference for precision and recall.
 
 Arguments:
@@ -350,6 +362,12 @@ Output:
     "labels": ["W", "N1", "N2", "N3", "R"],
     "matrix": [[28, 10, 0, 0, 0], [0, 32, 4, 0, 0], [0, 47, 533, 46, 0], [0, 0, 10, 78, 0], [0, 27, 0, 0, 143]]
   },
+  "alignment": {"searchedEpochs": 20, "bestShiftEpochs": 0, "kappaAtBestShift": 0.7421, "likelyShifted": false},
+  "stageChanges": {"a": 31, "b": 280},
+  "disagreements": {
+    "epochs": 144, "atStageChange": 12, "atStageChangeShare": 0.0833,
+    "allEpochsAtStageChange": 62, "allEpochsAtStageChangeShare": 0.0647
+  },
   "stageMinutes": {
     "a": {"W": 20.0, "N1": 18.0, "N2": 313.0, "N3": 44.0, "R": 85.0, "unscored": 0.0},
     "b": {"W": 14.0, "N1": 58.0, "N2": 273.5, "N3": 62.0, "R": 71.5, "unscored": 1.0}
@@ -358,6 +376,16 @@ Output:
 }
 ```
 
+- `alignment` compares kappa as given with kappa when `b` is moved by 1 to 20 whole epochs
+  either way. A positive `bestShiftEpochs` means `b` runs late: its epoch `i + shift` fits
+  epoch `i` of `a`. `likelyShifted` is `true` when the best shift raises kappa by 0.05 or
+  more. The other values are `null` when a shift would leave fewer than 60 compared epochs or
+  kappa is undefined. Nothing is moved: every other number is for the files as given.
+- `stageChanges` counts changes between neighbouring scored epochs.
+- `disagreements.atStageChange` counts the epochs that differ right before or after a stage
+  change in `a`. Compare its share with `allEpochsAtStageChangeShare`, the same share over
+  every compared epoch: disagreement gathers at transitions only when the first is clearly
+  higher.
 - `firstColumn` says how each file's first column was read (see the hypnogram format
   below): `stage` (the first column is the stage), `epoch_index` (epoch numbers),
   `onset_seconds` (a headerless column of onset times; the rows are taken in order) or
@@ -394,6 +422,10 @@ Arguments:
   sides before overlap is measured. Use it for zero-length events or when onsets are
   imprecise.
 - `label` (text, optional): compare only events with this label (case is ignored).
+- `hypnogram_path` (text, optional): a hypnogram of the same recording (format below), for
+  results per sleep stage. With `recording_hours` it must have that length, give or take two
+  epochs. An event that starts more than two epochs after its end is an error.
+- `epoch_sec` (number, default 30): the hypnogram's epoch length.
 
 Output:
 
@@ -414,6 +446,17 @@ Output:
   "recordingHours": 8.0,
   "falsePositivesPerHour": 5.0,
   "matching": {"rule": "greedy one-to-one, closest midpoint first", "minOverlapSec": 0.0, "toleranceSec": 0.0},
+  "timing": {
+    "onsetOffsetMedianSec": 0.2, "onsetOffsetP5Sec": 0.2, "onsetOffsetP95Sec": 0.2,
+    "durationDifferenceMedianSec": 0.0, "overlapMedian": 0.6694, "overlapAtLeastHalfShare": 0.9026
+  },
+  "hypnogram": {"fileId": "44a879051ff1", "epochSec": 30.0, "epochs": 960, "unscored": 0},
+  "byStage": {
+    "W": {"minutes": 20.0, "matched": 0, "missed": 0, "extra": 40, "precision": 0.0,
+          "recall": null, "f1": 0.0, "falsePositivesPerHour": 120.0},
+    "N2": {"minutes": 313.0, "matched": 493, "missed": 123, "extra": 0, "precision": 1.0,
+           "recall": 0.8003, "f1": 0.8891, "falsePositivesPerHour": 0.0}
+  },
   "shuffledNull": {
     "method": "circular shift of all candidate onsets by one random offset",
     "seed": 0, "nShuffles": 200, "reduced": false,
@@ -425,6 +468,14 @@ Output:
 - `matched` pairs, `missed` reference events with no match, `extra` candidate events with no
   match. Precision is `matched / candidate`, recall `matched / reference`.
 - `falsePositivesPerHour` is `extra / recordingHours`, `null` without `recording_hours`.
+- `timing` describes the matched pairs, and is `null` when nothing matched. Offsets are
+  candidate minus reference, so a positive one is a late candidate; `P5` and `P95` are the 5th
+  and 95th percentiles. Overlap is intersection over union of the two events as given, without
+  `tolerance_sec`. Pairs of zero-length events have none.
+- `byStage` is present only with a hypnogram (two of its six rows are shown above). The events
+  are matched once over the whole night, then split: an event belongs to the stage of the epoch
+  holding its midpoint, and a matched pair to its reference event's stage. So the rows add up
+  to the whole night. `unscored` holds events in unscored epochs or past the hypnogram's end.
 - Precision is `null` with no candidate events, recall `null` with no reference events, F1
   `null` when both are empty.
 

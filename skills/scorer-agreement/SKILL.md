@@ -39,9 +39,11 @@ come from misaligned files, not from the scorers, so check alignment first.
    call, `firstColumn` says how each file's first column was read; check it matches what
    the file holds, and that `epochsTotal` equals the recording's `durationSec / epoch_sec`
    before trusting the result. If either does not, stop and ask.
-6. A shift by one or more epochs shows as confusion spread along stage transitions and
-   kappa well below what the per-stage minutes suggest. If you suspect a shift, stop and
-   ask. A shifted copy is a new file the researcher should make and name.
+6. Shifted files. Do not write a script for this: `alignment` tries every shift up to 20
+   epochs either way. If `likelyShifted` is `true`, lead with that, say the shift
+   (`bestShiftEpochs`; positive means `b` runs late) and both kappas, and ask before using
+   any number. A shifted copy is a new file the researcher should make and name. `null`
+   means the night was too short to judge.
 
 ## Workspace stages
 
@@ -87,6 +89,9 @@ by design. Do not try to infer it. Your own scoring (`source` `mine`) is never w
 | `kappa` | Agreement corrected for chance from the two sides' stage proportions. `null` with no epochs, or when both sides use one stage throughout. |
 | `perStage` | For `W`, `N1`, `N2`, `N3`, `R`: `precision`, `recall`, `f1`, `epochsA`, `epochsB`, `agreed`. A rate with a zero denominator is `null`. |
 | `confusion` | `rows` is `a`, `columns` is `b`, `labels` gives the order, `matrix` the counts. |
+| `alignment` | `bestShiftEpochs`, `kappaAtBestShift` and `likelyShifted`: whether moving `b` by whole epochs fits better. |
+| `stageChanges` | Stage changes in `a` and in `b`. Many more on one side means that side scores in shorter bouts. |
+| `disagreements` | `epochs` that differ, and how many sit `atStageChange` (next to a stage change in `a`). Compare `atStageChangeShare` with `allEpochsAtStageChangeShare`, the same share for all epochs: only a clearly higher share means the disagreement gathers at transitions. |
 | `stageMinutes` | Minutes per stage for each side, including `unscored`. |
 | `firstColumn` | How each file's first column was read, for `a` and `b`: `stage`, `epoch_index`, `onset_seconds` (rows taken in order) or `ignored` (a header named another column; rows taken in order). |
 
@@ -118,6 +123,17 @@ by design. Do not try to infer it. Your own scoring (`source` `mine`) is never w
   (person or night) and the summary before computing it.
 
 ## Report
+
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+Kappa <kappa> (agreement <agreement>, <epochsCompared> epochs). <Largest disagreement, in words.>
+Caveat: <the one that matters, for example a likely shift or a stage with few epochs>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
 
 ```
 Hypnogram agreement, a = <fileIdA> (<who scored it>), b = <fileIdB> (workspace:<id>:<source> when from Workbench), <epochSec> s epochs.

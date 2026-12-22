@@ -89,7 +89,7 @@ def _grades(quality: Any, epoch: float, n_epochs: int) -> str | None:
     if not isinstance(letters, str) or not _GRADES.match(letters):
         raise BridgeError(
             "The workspace sent per-epoch quality this version does not understand. "
-            "Update with `uv tool upgrade nexus-workbench`, then try again.",
+            "Update with `uv tool install nexus-workbench@latest`, then try again.",
             code="unexpected_response",
         )
     q_epoch = quality.get("epochSec")

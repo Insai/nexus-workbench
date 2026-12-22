@@ -404,7 +404,7 @@ def login_with_browser(
     except auth.InvalidTokenError:
         raise LoginFailed(
             "Workbench sent a token this version cannot read. "
-            "Update with `uv tool upgrade nexus-workbench` and try again."
+            "Update with `uv tool install nexus-workbench@latest` and try again."
         ) from None
     return _finish(
         client,

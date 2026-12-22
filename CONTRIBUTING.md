@@ -29,6 +29,15 @@ claude plugin validate . --strict
 
 The last line needs Claude Code. It checks the plugin and marketplace manifests.
 
+If you change a skill's name or description, or an example prompt in the README, also check
+that an agent still loads the right skill. This runs Claude Code on your own account, so CI
+does not do it:
+
+```sh
+uv run python scripts/check_skill_loading.py            # every prompt in evals/skill_loading.json
+uv run python scripts/check_skill_loading.py --crowd 150  # among 150 other skills
+```
+
 Tests never contact Workbench. The workspace tools are tested against a fake API in
 `tests/fake_api.py`, which implements the contract's version 1.1 rules (scopes, switches,
 blinding, caps, `opId`, audit). A change to those rules starts in the contract, then the

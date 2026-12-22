@@ -100,6 +100,17 @@ a review task. It never claims that the marks are right.
 
 ## Report
 
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+Proposed <n> marks (<kinds>) on <n recordings> recordings; review given to <member id>.
+Caveat: they are proposals until a member reviews them; <any refusal>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
+
 ```
 Review loop on <n> recordings (<project or ids>).
 Local analysis: <tool and settings, agreed before the run>.

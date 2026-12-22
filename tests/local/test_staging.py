@@ -82,3 +82,54 @@ def test_edge_cases() -> None:
     assert none["perStage"]["N2"]["f1"] == 0.0
     with pytest.raises(ValueError):
         st.compare(np.zeros(3, int), np.zeros(4, int))
+
+
+def _night(seed: int = 0) -> np.ndarray:
+    """Bouts of 3 to 25 epochs, as a night has."""
+    rng = np.random.default_rng(seed)
+    out: list[int] = []
+    while len(out) < 600:
+        out += [int(rng.integers(0, 5))] * int(rng.integers(3, 26))
+    return np.array(out[:600])
+
+
+@pytest.mark.parametrize("late", [-7, -1, 2, 20])
+def test_alignment_finds_a_shifted_file(late: int) -> None:
+    a = _night()
+    b = np.full(a.size, -1)
+    if late > 0:
+        b[late:] = a[:-late]
+    else:
+        b[:late] = a[-late:]
+    r = st.alignment(a, b)
+    assert r["bestShiftEpochs"] == late and r["kappaAtBestShift"] == pytest.approx(1.0)
+    assert r["likelyShifted"] is True
+
+
+def test_alignment_leaves_ordinary_disagreement_alone() -> None:
+    a = _night()
+    assert st.alignment(a, a)["likelyShifted"] is False
+    b = a.copy()
+    rng = np.random.default_rng(1)
+    b[rng.choice(a.size, 120, replace=False)] = 1
+    r = st.alignment(a, b)
+    assert r["bestShiftEpochs"] == 0 and r["likelyShifted"] is False
+
+
+def test_alignment_does_not_judge_a_short_or_undefined_night() -> None:
+    a = _night()[:70]
+    assert st.alignment(a, a)["likelyShifted"] is None
+    same = np.full(600, 2)
+    assert st.alignment(same, same)["bestShiftEpochs"] is None  # kappa is undefined
+
+
+def test_disagreements_at_stage_changes_by_hand() -> None:
+    #             change here v        v and here
+    a = np.array([W, W, W, W, N2, N2, N2, N2, -1, R])
+    b = np.array([W, W, W, N2, N2, N1, N2, N2, R, R])
+    r = st.disagreements(a, b)
+    assert (r["epochs"], r["atStageChange"], r["allEpochsAtStageChange"]) == (2, 1, 2)
+    assert r["atStageChangeShare"] == 0.5
+    assert r["allEpochsAtStageChangeShare"] == pytest.approx(2 / 9)
+    assert st.stage_changes(a) == 1  # an unscored gap is not a change
+    assert st.disagreements(a, a)["atStageChangeShare"] is None

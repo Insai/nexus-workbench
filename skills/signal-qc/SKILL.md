@@ -94,6 +94,17 @@ class `ok`, using the same method. The band-power-by-stage skill covers it.
 
 ## Report
 
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+<Usable | usable except ... | not usable> for <the purpose>: <channels ok>, <the worst bad stretch as H:MM>.
+Caveat: <the one that matters; ok does not rule out physiological artifact>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
+
 ```
 Signal quality, file <recordingId>, <nEpochs> epochs of <epochSec> s.
 Usable: <usablePercent> % of channel-epochs; all channels ok in <allChannelsOkPercent> % of epochs.

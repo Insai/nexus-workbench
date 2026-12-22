@@ -22,6 +22,7 @@ FS = 100
 EPOCH_SEC = 30
 #: The files :func:`make_sample_night` writes.
 FILE_NAMES = (
+    "sample_README.md",
     "sample_night.edf",
     "sample_hypnogram.csv",
     "sample_hypnogram_scorer2.txt",
@@ -114,11 +115,57 @@ def _write_text(path: str, text: str) -> None:
         f.write(text)
 
 
+def _readme(p: dict[str, Any]) -> str:
+    """The sample folder's README: that it is synthetic, and what was planted."""
+    ev, flat, railed = p["events"], p["flat"], p["railed"]
+    labels = ", ".join(LABELS)
+
+    def epochs(span: dict[str, Any]) -> int:
+        return (span["endSec"] - span["startSec"]) // EPOCH_SEC
+
+    return f"""# Sample night: synthetic data
+
+**Nothing here comes from a person or a recording.** `nexus-workbench sample` made these
+files from seeded noise (`--hours {p["hours"]:g} --seed {p["seed"]}`), to try the local tools on.
+Results from them say nothing about sleep. For research use only.
+
+| File | What it is |
+|---|---|
+| `sample_night.edf` | {p["hours"]:g} h of {labels} at {FS} Hz, EDF+C |
+| `sample_hypnogram.csv` | The made-up stages, {p["epochs"]} epochs of {EPOCH_SEC} s |
+| `sample_hypnogram_scorer2.txt` | The same stages with changes, as a second scorer |
+| `sample_events_reference.csv` | Every spindle-like burst planted in the EEG |
+| `sample_events_candidate.json` | The same bursts as an imperfect detector would find them |
+
+## What was planted (answer key)
+
+**Signal quality**
+
+- {flat["channel"]} is flat from {flat["startSec"]} s to {flat["endSec"]} s ({epochs(flat)} epochs).
+- {railed["channel"]} is railed from {railed["startSec"]} s to {railed["endSec"]} s
+  ({epochs(railed)} epochs).
+- C4 has the same stage pattern as C3 at 95 % of its size, from separate noise.
+
+**Second scorer**
+
+- The first {p["unscoredEpochsB"]} epochs are unscored.
+- {p["disagreementEpochs"]} epochs, picked at random, have another stage. They are not
+  clustered at stage changes, as a person's would be. The two files are not shifted.
+
+**Events**
+
+- Reference: {ev["reference"]} bursts at 13 Hz, only in N2.
+- Candidate: {ev["matched"]} of them, each {CANDIDATE_SHIFT_SEC} s late with the right duration.
+- {ev["missed"]} are missed, and {ev["extra"]} false ones are added, all in wake.
+"""
+
+
 def make_sample_night(out_dir: str, hours: float = 8.0, seed: int = 0) -> dict[str, Any]:
     """Write a synthetic night into ``out_dir`` and return the file paths and what was planted.
 
     Files: ``sample_night.edf`` (EDF+, 4 channels at 100 Hz, about 2.9 MB per hour), a reference
-    hypnogram, a second scorer's hypnogram, reference spindle events and candidate events.
+    hypnogram, a second scorer's hypnogram, reference spindle events, candidate events and a
+    ``sample_README.md`` that says the night is synthetic and lists what was planted.
     Same ``hours`` and ``seed`` give byte-identical files.
     """
     if not 0.5 <= float(hours) <= 24.0:
@@ -222,35 +269,39 @@ def make_sample_night(out_dir: str, hours: float = 8.0, seed: int = 0) -> dict[s
         )
         + "\n",
     )
+    planted = {
+        "hours": float(hours),
+        "seed": seed,
+        "epochs": n_ep,
+        "flat": {
+            "channel": LABELS[1],
+            "startSec": f0 * EPOCH_SEC,
+            "endSec": (f0 + n_flat) * EPOCH_SEC,
+        },
+        "railed": {
+            "channel": LABELS[2],
+            "startSec": r0 * EPOCH_SEC,
+            "endSec": (r0 + n_railed) * EPOCH_SEC,
+        },
+        "stagesA": stages.tolist(),
+        "stagesB": b_codes.tolist(),
+        "disagreementEpochs": int(idx.size),
+        "unscoredEpochsB": UNSCORED_EPOCHS_B,
+        "events": {
+            "reference": n_ref,
+            "matched": k_hit,
+            "missed": n_ref - k_hit,
+            "extra": int(extra_ep.size),
+        },
+    }
+    readme_path = os.path.join(out_dir, "sample_README.md")
+    _write_text(readme_path, _readme(planted))
     return {
+        "readme": readme_path,
         "edf": edf_path,
         "hypnogram": hyp_a,
         "hypnogramScorer2": hyp_b,
         "eventsReference": ref_path,
         "eventsCandidate": cand_path,
-        "planted": {
-            "hours": float(hours),
-            "seed": seed,
-            "epochs": n_ep,
-            "flat": {
-                "channel": LABELS[1],
-                "startSec": f0 * EPOCH_SEC,
-                "endSec": (f0 + n_flat) * EPOCH_SEC,
-            },
-            "railed": {
-                "channel": LABELS[2],
-                "startSec": r0 * EPOCH_SEC,
-                "endSec": (r0 + n_railed) * EPOCH_SEC,
-            },
-            "stagesA": stages.tolist(),
-            "stagesB": b_codes.tolist(),
-            "disagreementEpochs": int(idx.size),
-            "unscoredEpochsB": UNSCORED_EPOCHS_B,
-            "events": {
-                "reference": n_ref,
-                "matched": k_hit,
-                "missed": n_ref - k_hit,
-                "extra": int(extra_ep.size),
-            },
-        },
+        "planted": planted,
     }

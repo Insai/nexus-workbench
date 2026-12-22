@@ -44,7 +44,7 @@ SERVER_NAME = "nexus"
 NOT_SIGNED_IN = "Not signed in. Run `nexus-workbench login` in a terminal, then try again."
 SERVER_NOT_UNDERSTOOD = (
     "The Workbench server returned an answer this version does not understand. "
-    "Update with `uv tool upgrade nexus-workbench`, then try again."
+    "Update with `uv tool install nexus-workbench@latest`, then try again."
 )
 DEFAULT_RECORDINGS_LIMIT = 50
 
@@ -95,6 +95,10 @@ def build_instructions(listed: set[str]) -> str:
             "workspace tool is read-only."
         )
     parts += [
+        "If one of this package's skills covers the task, load it before calling a tool "
+        "(signal-qc, band-power-by-stage, scorer-agreement, event-detector-eval and others). "
+        "Answer briefly: the result, the one caveat that matters most and the next step; give "
+        "more when asked.",
         "Detail and write tools appear when the token has their scope; after "
         "`nexus-workbench login --scope <scope>` the researcher restarts the agent session.",
         "The local tools (inspect_edf, check_signal_quality, compute_band_power, "
@@ -1354,6 +1358,12 @@ class HypnogramInfo(TypedDict):
     extraEpochsIgnored: int
 
 
+class EpochsUsed(TypedDict):
+    rule: str
+    okOnEveryChannel: int
+    sameOnEveryChannel: bool
+
+
 class BandPowerResult(TypedDict):
     recordingId: str
     epochSec: float
@@ -1361,6 +1371,7 @@ class BandPowerResult(TypedDict):
     bands: list[Band]
     unit: str
     method: BandPowerMethod
+    epochs: EpochsUsed
     channelsChosen: str
     channels: list[PowerChannel]
     skipped: list[SkippedChannel]
@@ -1394,6 +1405,26 @@ class FirstColumn(TypedDict):
     b: str
 
 
+class Alignment(TypedDict):
+    searchedEpochs: int
+    bestShiftEpochs: int | None
+    kappaAtBestShift: float | None
+    likelyShifted: bool | None
+
+
+class StageChanges(TypedDict):
+    a: int
+    b: int
+
+
+class Disagreements(TypedDict):
+    epochs: int
+    atStageChange: int
+    atStageChangeShare: float | None
+    allEpochsAtStageChange: int
+    allEpochsAtStageChangeShare: float | None
+
+
 class HypnogramComparison(TypedDict):
     fileIdA: str
     fileIdB: str
@@ -1405,6 +1436,9 @@ class HypnogramComparison(TypedDict):
     kappa: float | None
     perStage: dict[str, StageAgreement]
     confusion: Confusion
+    alignment: Alignment
+    stageChanges: StageChanges
+    disagreements: Disagreements
     stageMinutes: StageMinutes
     firstColumn: FirstColumn
 
@@ -1430,6 +1464,33 @@ class ShuffledNull(TypedDict):
     recallMean: float | None
 
 
+class EventTiming(TypedDict):
+    onsetOffsetMedianSec: float
+    onsetOffsetP5Sec: float
+    onsetOffsetP95Sec: float
+    durationDifferenceMedianSec: float
+    overlapMedian: float | None
+    overlapAtLeastHalfShare: float | None
+
+
+class EventHypnogram(TypedDict):
+    fileId: str
+    epochSec: float
+    epochs: int
+    unscored: int
+
+
+class StageEvents(TypedDict):
+    minutes: float
+    matched: int
+    missed: int
+    extra: int
+    precision: float | None
+    recall: float | None
+    f1: float | None
+    falsePositivesPerHour: float | None
+
+
 class EventComparison(TypedDict):
     fileIdReference: str
     fileIdCandidate: str
@@ -1446,6 +1507,9 @@ class EventComparison(TypedDict):
     recordingHours: float | None
     falsePositivesPerHour: float | None
     matching: Matching
+    timing: EventTiming | None
+    hypnogram: EventHypnogram | None
+    byStage: NotRequired[dict[str, StageEvents]]
     shuffledNull: ShuffledNull
 
 
@@ -1644,6 +1708,15 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
                 )
             ),
         ] = None,
+        same_epochs: Annotated[
+            bool,
+            Field(
+                description=(
+                    "true: use only epochs that are ok on every channel, so channels can be "
+                    "compared with each other. Default false: each channel uses its own."
+                )
+            ),
+        ] = False,
     ) -> BandPowerResult:
         return _local(
             "compute_band_power",
@@ -1652,6 +1725,7 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
             hypnogram_path=hypnogram_path,
             epoch_sec=epoch_sec,
             bands=bands,
+            same_epochs=same_epochs,
         )
 
     def compare_hypnograms(
@@ -1738,6 +1812,16 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
             ),
         ] = None,
         recording_id: WorkspaceRecordingArg = None,
+        hypnogram_path: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Path to a hypnogram of the same recording, for results per sleep stage. "
+                    "Optional."
+                )
+            ),
+        ] = None,
+        epoch_sec: EpochArg = 30.0,
     ) -> EventComparison:
         side, error = _sides(
             reference_path, candidate_path, recording_id, ("reference_path", "candidate_path")
@@ -1759,6 +1843,8 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
             seed=seed,
             tolerance_sec=tolerance_sec,
             label=label,
+            hypnogram_path=hypnogram_path,
+            epoch_sec=epoch_sec,
         )
 
     def preprocess(
@@ -1847,7 +1933,9 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
                 "Returns mean absolute (uV^2) and relative power in the delta, theta, alpha, "
                 "sigma and beta bands (or bands you give) per EEG channel of an EDF file, over "
                 "epochs the quality check classes ok, and per sleep stage when a hypnogram is "
-                "given. Each channel says how many epochs the numbers rest on. " + LOCAL_NOTE
+                "given. Each channel says how many epochs the numbers rest on. Set same_epochs to "
+                "compare channels with each other: it uses only epochs ok on all of them. "
+                + LOCAL_NOTE
             ),
             open_world=False,
             scope=None,
@@ -1859,8 +1947,10 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
             description=(
                 "Returns the epoch-by-epoch agreement between two hypnograms of the same night: "
                 "raw agreement, Cohen's kappa, precision, recall and F1 per stage with the first "
-                "as reference, the confusion matrix, minutes per stage and how each file's first "
-                "column was read (firstColumn). Epochs unscored in either are left out. Files of "
+                "as reference, the confusion matrix, a check for a file shifted by whole epochs "
+                "(alignment), stage changes per side, how many disagreements sit at a stage "
+                "change, minutes per stage and how each file's first column was read "
+                "(firstColumn). Epochs unscored in either are left out. Files of "
                 "different lengths are an error. With recording_id, the side whose path is left "
                 "out comes from the workspace: its machine staging or your own scoring "
                 "(source), named workspace:<id>:<source>; that needs the detail scope and "
@@ -1877,7 +1967,9 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
                 "Returns how well candidate events (for example from a detector) match reference "
                 "events (for example from a scorer), one to one: matched, missed and extra "
                 "counts, precision, recall, F1, false positives per hour when recording_hours is "
-                "given, and a shuffled null giving the F1 expected by chance. Event files are "
+                "given, how late or early matched events are and how well they overlap (timing), "
+                "results per sleep stage when hypnogram_path is given, and a shuffled null "
+                "giving the F1 expected by chance. Event files are "
                 "CSV or JSON with onset_sec, duration_sec and an optional label. With "
                 "recording_id, the side whose path is left out is the recording's machine "
                 "events from the workspace (an event on several channels counts once), named "

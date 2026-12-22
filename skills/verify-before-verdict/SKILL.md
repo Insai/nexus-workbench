@@ -104,6 +104,17 @@ this before any number, negative or verdict goes into a report.
 
 ## Report
 
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+<Holds | does not hold | not enough data>: <claim>, on <n people / nights>.
+Caveat: <the check that is missing or weakest>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
+
 ```
 Verdict: <claim>, on <n people / nights>, from <recordingId or fileId list>.
 Positive control: <case, result>. Negative control: <case, reads null: yes | no>.

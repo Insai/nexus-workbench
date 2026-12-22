@@ -117,6 +117,17 @@ correction note at the top of the section it affects.)
 
 ## Report
 
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+Plan at <path>, committed <commit id> before the run: <question in one sentence>.
+Caveat: <the weakest part of the plan, often power>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
+
 ```
 Plan: <path>, committed <commit id> before the run, pushed <where> or registered <where>.
 Tests in family: <n>, correction <method>.
