@@ -1,0 +1,21 @@
+#!/bin/bash
+# Pre-commit guard: personal data, secrets and signal or model binaries.
+#
+# Runs .hooks/phi-guard.sh, the same vendored script CI runs, on the staged change.
+# It first proves the copy matches its pin (.hooks/phi-guard.pin).
+#
+# Exit 1 is a finding. Exit 2 means nothing was scanned. Both block the commit.
+# Never bypass it: if it blocks you, change the file.
+
+root="$(git rev-parse --show-toplevel)" || exit 2
+# Git hooks are shared by every worktree of a clone, so this hook also runs in a worktree whose
+# branch predates the shared guard. Refuse with a reason, not a bare "No such file".
+if [ ! -f "$root/.hooks/phi-guard.sh" ]; then
+    echo "🚫 pre-commit: this branch has no .hooks/phi-guard.sh (it predates the guard)." >&2
+    echo "   Rebase onto origin/main, then commit. The guard fails closed: nothing was scanned." >&2
+    exit 2
+fi
+# Read git attributes from the empty tree, so a staged .gitattributes cannot hide a file.
+export GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+bash "$root/.hooks/phi-guard.sh" --check-sync >/dev/null || exit 2
+bash "$root/.hooks/phi-guard.sh" --staged
