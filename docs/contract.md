@@ -248,6 +248,7 @@ client sets itself and the server never sends:
 | `login_failed` | Sign-in did not complete: the server refused it, the code was wrong too often, or the token could not be saved. |
 | `login_cancelled` | Sign-in was cancelled, or no token was given. |
 | `local_file` | A local file could not be used: a local tool refused it (missing, not an EDF, too short, EDF+D), the sample files already exist or could not be written, or the credentials file could not be changed. |
+| `addon_required` | A local tool needs an optional part of the package that is not installed. `howToFix` holds the install command. |
 | `local_unexpected` | An unexpected error while reading a local file. `NEXUS_DEBUG=1` prints the traceback. |
 
 HTTP 404 with no JSON `error` body maps to `early_access_required`.
@@ -500,10 +501,11 @@ and the server uppercase the input and drop spaces and hyphens.
 ## 6. Local tools (no account, no network)
 
 These run on files on the user's own machine. Their exact inputs and outputs
-are in `docs/tools.md`. There are seven. Names are fixed:
+are in `docs/tools.md`. There are eight. Names are fixed:
 
 `inspect_edf`, `check_signal_quality`, `compute_band_power`,
-`compare_hypnograms`, `compare_events`, `sleep_statistics`, `preprocess`.
+`compare_hypnograms`, `compare_events`, `sleep_statistics`, `stage_sleep`,
+`preprocess`.
 
 Rules for all of them:
 
@@ -513,8 +515,10 @@ Rules for all of them:
 - A file is named in results by an opaque id derived from its content, never
   by its path or file name.
 - Results are summaries and counts. No tool returns raw signal samples.
-- Five only read. `preprocess` writes one new EDF file and never changes its
-  input or any file that exists.
+- Six only read. `preprocess` writes one new EDF file and `stage_sleep` one new
+  hypnogram; neither changes its input or any file that exists.
+- `stage_sleep` needs the `yasa` extra. Without it the tool is still listed and
+  answers `addon_required`.
 - `compare_hypnograms` and `compare_events` may take one side from the
   workspace (`get_stages`, `get_events`); then they need a sign-in with the
   `detail` scope. Every other local tool needs no account and no network.

@@ -43,6 +43,7 @@ LOCAL_TOOLS: tuple[str, ...] = (
     "compare_events",
     "preprocess",
     "sleep_statistics",
+    "stage_sleep",
 )
 
 #: The steps for each code that has fixed ones. Other codes use the error's own hint.

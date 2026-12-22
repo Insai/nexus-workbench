@@ -30,7 +30,7 @@ NUMBER_WORDS = {
     "six": 6,
     "seven": 7,
     "eight": 8,
-    "thirteen": 13,
+    "fourteen": 14,
     "twenty-two": 22,
 }
 

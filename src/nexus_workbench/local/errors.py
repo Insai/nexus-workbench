@@ -10,9 +10,15 @@ class LocalToolError(Exception):
     the base name of the file the caller passed.
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(
+        self, message: str, *, code: str = "local_file", how_to_fix: tuple[str, ...] = ()
+    ) -> None:
         super().__init__(message)
         self.message = message
+        #: The error code an agent sees (docs/contract.md, section 3.3).
+        self.code = code
+        #: The steps that fix it, in order; a command is the exact command and nothing else.
+        self.how_to_fix = how_to_fix
 
     def __str__(self) -> str:
         return self.message

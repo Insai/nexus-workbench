@@ -3,8 +3,8 @@
 <!-- mcp-name: io.github.Insai/nexus-workbench -->
 
 One command adds Insai Workbench to Claude Code or Codex: `uvx nexus-workbench setup`.
-It gives your agent an MCP server named `nexus` with 24 tools and four prompts, and
-thirteen skills for sleep-EEG research. Seven tools work on EDF files on your own computer, with no account. The others
+It gives your agent an MCP server named `nexus` with 25 tools and four prompts, and
+fourteen skills for sleep-EEG research. Eight tools work on EDF files on your own computer, with no account. The others
 read your Workbench workspace, where sleep researchers review EEG recordings, and, when
 you ask for it at sign-in, propose marks for review, give review tasks or ask for an
 analysis.
@@ -252,7 +252,7 @@ through the API; open it in Workbench) and `not_available` (`request_analysis`, 
 
 ## Tools
 
-The server has 24 tools: eight read tools, five detail tools, four write tools and seven
+The server has 25 tools: eight read tools, five detail tools, four write tools and eight
 local tools. A token lists the read and local tools, and the detail and write tools its
 scopes cover.
 
@@ -313,10 +313,26 @@ Inputs, outputs, methods and a Python example are in [docs/tools.md](docs/tools.
 | `compute_band_power` | Delta, theta, alpha, sigma and beta power per EEG channel over clean epochs, and per sleep stage with a hypnogram. `same_epochs` makes channels rest on the same epochs, so they can be compared. |
 | `compare_hypnograms` | Agreement, Cohen's kappa, per-stage precision, recall and F1, and the confusion matrix for two hypnograms of one night. Also says whether one file is shifted, and whether disagreements sit at stage changes. |
 | `sleep_statistics` | Total sleep, efficiency, latencies, wake after sleep onset, awakenings and time per stage from one hypnogram, between lights off and lights on when you give them. |
+| `stage_sleep` | Stages a night with [YASA](https://yasa-sleep.org) and writes a new hypnogram with a confidence per epoch. Needs the [YASA add-on](#automatic-staging). |
 | `compare_events` | One-to-one matching of candidate events to reference events, with precision, recall, F1 and a shuffled null. Also how late or early matched events are, how well they overlap, and results per sleep stage with a hypnogram. |
 | `preprocess` | Writes a new EDF: band-pass, 50 or 60 Hz notch, resample and channel choice. Never changes the input. A notch or high edge at or above half a channel's sample rate is skipped on that channel and listed in `notes`. |
 
-Only `preprocess` writes, and only a new file; the other local tools write nothing.
+Only `preprocess` and `stage_sleep` write, and only a new file; the other local tools write
+nothing.
+
+#### Automatic staging
+
+`stage_sleep` needs YASA, an optional add-on of about 430 MB. Its models come with it, so
+nothing is downloaded when it runs and no recording leaves your computer:
+
+```sh
+uv tool install --python 3.12 "nexus-workbench[yasa]@latest"
+```
+
+Then restart the agent session. To update later, run the same line again: the plain update
+command in [Update](#update) removes the add-on. The stages are a machine's; have a scorer
+check them. If you publish with them, cite YASA:
+[Vallat & Walker, eLife 2021](https://doi.org/10.7554/eLife.70092).
 
 `compare_hypnograms` and `compare_events` can take one side from the workspace: leave out
 that side's path and pass `recording_id`. For hypnograms, `source` picks the machine
@@ -366,7 +382,7 @@ structured data for the agent:
  "howToFix": ["nexus-workbench login"],
  "localAlternative": ["inspect_edf", "check_signal_quality", "compute_band_power",
                       "compare_hypnograms", "compare_events",
-                      "sleep_statistics", "preprocess"],
+                      "sleep_statistics", "stage_sleep", "preprocess"],
  "requestId": null, "retryAfter": null}
 ```
 
@@ -419,6 +435,7 @@ full report to get every number. `setup` copies them into your agent's skills fo
 | `signal-qc` | Check signal quality channel by channel and epoch by epoch. |
 | `band-power-by-stage` | Compute band power overall and per sleep stage. |
 | `scorer-agreement` | Compare two hypnograms of one night. |
+| `sleep-staging` | Stage a night automatically with YASA, and compute sleep statistics from a hypnogram. |
 | `event-detector-eval` | Compare detected events with reference events against a shuffled null. |
 | `prereg` | Write down an analysis plan before running it. |
 | `verify-before-verdict` | Check a number or a negative result before reporting it. |
@@ -447,7 +464,8 @@ full report to get every number. `setup` copies them into your agent's skills fo
   (patient name, id, birth date, the recording's free text, the start date and
   time), and never return raw signal samples. Files are
   named by an id made from their content, not by their path. `preprocess` writes a new
-  file with placeholder identity fields and no annotations.
+  file with placeholder identity fields and no annotations; `stage_sleep` writes stages and
+  probabilities only.
 - Sign-in sends this computer's name (cleaned and cut to 64 characters) and the
   package version, so you can tell your tokens apart in Workbench.
 - Tokens are stored in `credentials.json`, a file only you can read

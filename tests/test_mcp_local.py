@@ -49,7 +49,7 @@ def test_local_tools_are_listed_closed_world_with_schemas() -> None:
             return await client.list_tools()
 
     tools = {t.name: t for t in anyio.run(go).tools}
-    assert len(tools) == 15
+    assert len(tools) == 16
     for name in LOCAL_TOOLS:
         tool = tools[name]
         # The comparisons can take one side from the workspace, so they may reach Workbench.
@@ -76,11 +76,12 @@ def test_local_tools_are_listed_closed_world_with_schemas() -> None:
         "recording_id",
     }
     assert "required" not in tools["compare_events"].input_schema  # a side may be the workspace
-    pre = tools["preprocess"]
-    assert pre.annotations.read_only_hint is False
-    assert pre.annotations.destructive_hint is False
-    assert pre.annotations.open_world_hint is False
-    assert pre.input_schema["required"] == ["path"]
+    for name in ("preprocess", "stage_sleep"):
+        writer = tools[name]
+        assert writer.annotations.read_only_hint is False
+        assert writer.annotations.destructive_hint is False
+        assert writer.annotations.open_world_hint is False
+        assert writer.input_schema["required"] == ["path"]
     quality = tools["check_signal_quality"].output_schema
     assert set(quality["required"]) >= {"recordingId", "usablePercent", "badSpans"}
 
@@ -340,3 +341,44 @@ def test_server_strings_are_cleaned_everywhere(api: FakeAPI) -> None:
     assert list(d["eventCounts"]) == ["x [31m y"]
     assert d["url"] == "https://workbench.test.invalid/r/e_1"
     assert rows.structured_content["recordings"][0]["device"] == "x [31m y"
+
+
+def test_stage_sleep_through_the_server(
+    night: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The result fits its schema, and a missing add-on names the command that fixes it."""
+    import numpy as np  # noqa: PLC0415
+
+    from nexus_workbench.local import autostage  # noqa: PLC0415
+
+    def call(out: Path) -> Any:
+        async def go() -> Any:
+            async with Client(signed_out_server(), mode="legacy") as client:
+                return await client.call_tool(
+                    "stage_sleep", {"path": night["edf"], "out": str(out)}
+                )
+
+        return anyio.run(go)
+
+    find = autostage.importlib.util.find_spec
+    monkeypatch.setattr(
+        autostage.importlib.util, "find_spec", lambda n, *a: None if n == "yasa" else find(n, *a)
+    )
+    missing = call(tmp_path / "a.csv")
+    assert missing.is_error is True
+    error = json.loads(missing.content[1].text)
+    assert error["code"] == "addon_required"
+    assert error["howToFix"][0] == autostage.INSTALL
+    assert not (tmp_path / "a.csv").exists()
+
+    monkeypatch.setattr(autostage, "need_yasa", lambda: None)
+    monkeypatch.setattr(
+        autostage,
+        "run_yasa",
+        lambda signals, meta: (np.full(120, 2), np.tile([0, 0, 1.0, 0, 0], (120, 1)), "9", "eeg"),
+    )
+    done = call(tmp_path / "b.csv")
+    assert done.is_error is False
+    assert done.structured_content["stager"]["kind"] == "machine"
+    assert done.structured_content["output"] == "b.csv"
+    assert str(tmp_path) not in text_of(done)
