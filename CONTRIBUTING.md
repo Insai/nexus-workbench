@@ -150,7 +150,7 @@ The version is written in five places: `pyproject.toml`,
 
    ```sh
    git fetch origin
-   git tag v1.2.3 origin/main
+   git tag v1.2.3 <merge commit sha>
    git push origin v1.2.3
    ```
 
