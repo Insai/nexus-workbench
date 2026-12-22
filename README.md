@@ -511,8 +511,12 @@ The second line refreshes the skill copies in your agent's skills folder. It cha
 nothing else that is already in place. Check [CHANGELOG.md](CHANGELOG.md) for what
 changed.
 
-Plugin users update the plugin in their agent instead, for example
-`claude plugin update nexus-workbench@insai`.
+With the YASA add-on, use its own [install command](#automatic-staging) as the first line:
+the one above removes the add-on.
+
+Plugin users update the plugin in their agent, for example
+`claude plugin update nexus-workbench@insai`. If `uv tool list` shows `nexus-workbench`, run
+the first line too: the plugin starts that installed copy, so an old one keeps the old tools.
 
 Once a day at most, the MCP server and `doctor` ask PyPI for the newest version of
 `nexus-workbench`, with a two-second timeout, and keep the answer in your user cache
