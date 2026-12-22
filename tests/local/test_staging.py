@@ -160,3 +160,15 @@ def test_one_moved_boundary_is_not_called_a_shift() -> None:
     b = np.array([W] * 165 + [N2] * 135)
     r = st.alignment(a, b)
     assert r["bestShiftEpochs"] == 15 and r["likelyShifted"] is None
+
+
+def test_alignment_judges_only_what_both_files_scored() -> None:
+    a = _night()
+    b = np.full(a.size, -1)
+    b[:200] = a[:200]  # under two hours in common
+    assert st.alignment(a, b)["bestShiftEpochs"] is None
+    # Many changes in each file, but hardly any where both are scored.
+    a = np.concatenate([np.tile([W, N1], 30), np.full(150, W), np.full(150, N2), np.full(60, -1)])
+    b = np.concatenate([np.full(60, -1), np.full(165, W), np.full(135, N2), np.tile([W, N1], 30)])
+    assert min(st.stage_changes(a), st.stage_changes(b)) > 5
+    assert st.alignment(a, b)["likelyShifted"] is None

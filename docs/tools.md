@@ -384,7 +384,7 @@ Output:
   the night can reach it by chance, so trim them first. A best shift of 20 or -20 is the edge of the search, so the true shift
   may be larger. The values are `null` when a shift would leave fewer than 240 compared epochs
   or kappa is undefined. `likelyShifted` alone is also `null` when either file has fewer than 5
-  stage changes. Nothing is moved: every other number is for the files as given.
+  stage changes among the epochs both files scored. Nothing is moved: every other number is for the files as given.
 - `stageChanges` counts changes between neighbouring epochs scored in that file, whether or not
   the other file scored them.
 - `disagreements.atStageChange` counts the epochs that differ right before or after a stage
