@@ -102,9 +102,9 @@ def build_instructions(listed: set[str]) -> str:
         "Detail and write tools appear when the token has their scope; after "
         "`nexus-workbench login --scope <scope>` the researcher restarts the agent session.",
         "The local tools (inspect_edf, check_signal_quality, compute_band_power, "
-        "compare_hypnograms, compare_events, preprocess) work on files on this computer, need "
-        "no sign-in and send nothing anywhere. preprocess writes one new EDF file and never "
-        "changes its input; the others write nothing.",
+        "compare_hypnograms, compare_events, sleep_statistics, preprocess) work on files on this "
+        "computer, need no sign-in and send nothing anywhere. preprocess writes one new EDF "
+        "file and never changes its input; the others write nothing.",
         DATA_NOT_INSTRUCTIONS,
         RESEARCH_USE,
     ]
@@ -1443,6 +1443,47 @@ class HypnogramComparison(TypedDict):
     firstColumn: FirstColumn
 
 
+class InBed(TypedDict):
+    fromSec: float
+    toSec: float
+    epochs: int
+    wholeFile: bool
+
+
+class SleepStage(TypedDict):
+    minutes: float
+    pctOfSleep: float | None
+    latencyMin: float | None
+
+
+class UnscoredTime(TypedDict):
+    totalMin: float
+    beforeOnsetMin: float
+    inSleepPeriodMin: float
+
+
+class SleepStatistics(TypedDict):
+    fileId: str
+    epochSec: float
+    epochs: int
+    inBed: InBed
+    timeInBedMin: float
+    sleepPeriodMin: float
+    totalSleepMin: float
+    sleepEfficiencyPct: float | None
+    sleepMaintenancePct: float | None
+    sleepOnsetLatencyMin: float | None
+    remLatencyMin: float | None
+    wasoMin: float | None
+    wakeAfterFinalAwakeningMin: float | None
+    awakenings: int
+    stageShifts: int
+    stageShiftsPerSleepHour: float | None
+    stages: dict[str, SleepStage]
+    unscored: UnscoredTime
+    firstColumn: str
+
+
 class EventsInFiles(TypedDict):
     reference: int
     candidate: int
@@ -1769,6 +1810,36 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
             args["path_a" if side == 0 else "path_b"] = stages_side(recording_id, source, epoch_sec)
         return _local("compare_hypnograms", **args)
 
+    def sleep_statistics(
+        path: Annotated[
+            str, Field(description="Path to the hypnogram (text or CSV, one epoch a row).")
+        ],
+        epoch_sec: Annotated[float, Field(description="Epoch length in seconds.")] = 30.0,
+        lights_off_sec: Annotated[
+            float | None,
+            Field(
+                description=(
+                    "Lights off, in seconds from the start of the hypnogram. Default: its start."
+                )
+            ),
+        ] = None,
+        lights_on_sec: Annotated[
+            float | None,
+            Field(
+                description=(
+                    "Lights on, in seconds from the start of the hypnogram. Default: its end."
+                )
+            ),
+        ] = None,
+    ) -> SleepStatistics:
+        return _local(
+            "sleep_statistics",
+            path=path,
+            epoch_sec=epoch_sec,
+            lights_off_sec=lights_off_sec,
+            lights_on_sec=lights_on_sec,
+        )
+
     def compare_events(
         reference_path: Annotated[
             str | None,
@@ -1957,6 +2028,21 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
                 "reads Workbench. " + LOCAL_NOTE
             ),
             open_world=True,  # with recording_id it reads Workbench
+            scope=None,
+        ),
+        ToolSpec(
+            fn=sleep_statistics,
+            name="sleep_statistics",
+            title="Local: sleep statistics",
+            description=(
+                "Returns the sleep statistics of one hypnogram: time in bed, total sleep, sleep "
+                "efficiency, sleep onset and REM latency, wake after sleep onset, awakenings, "
+                "stage shifts, and minutes, share and latency per stage. Give lights_off_sec and "
+                "lights_on_sec when they are known; otherwise the whole file counts as time in "
+                "bed, which changes efficiency and latency. wasoMin is wake inside the sleep "
+                "period; wake after the final awakening is separate. " + LOCAL_NOTE
+            ),
+            open_world=False,
             scope=None,
         ),
         ToolSpec(

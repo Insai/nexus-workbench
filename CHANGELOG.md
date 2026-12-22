@@ -6,6 +6,12 @@ All notable changes to this package are listed here. The format follows
 
 ## [0.4.0] - unreleased
 
+### Added
+
+- `sleep_statistics`: total sleep, sleep efficiency, sleep onset and REM latency, wake after
+  sleep onset, awakenings, stage shifts, and minutes, share and latency per stage from one
+  hypnogram. It takes lights off and lights on.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added

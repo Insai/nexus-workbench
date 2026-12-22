@@ -27,6 +27,7 @@ LOCAL_TOOLS = {
     "compute_band_power",
     "compare_hypnograms",
     "compare_events",
+    "sleep_statistics",
 }
 LOCAL_ALL = LOCAL_TOOLS | {"preprocess"}
 #: What a server lists when the token's scopes are not known (signed out, NEXUS_TOKEN).
@@ -82,7 +83,7 @@ def test_lists_tools_with_annotations_and_schemas(api: FakeAPI) -> None:
     tools, instructions, info = run(go)
     by_name = {t.name: t for t in tools.tools}
     assert set(by_name) == BASE_TOOLS
-    assert len(tools.tools) == 14
+    assert len(tools.tools) == 15
     assert info.name == "nexus"
     assert "Every listed workspace tool is read-only" in instructions
     assert "nexus-workbench login" in instructions

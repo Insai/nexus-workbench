@@ -1,14 +1,14 @@
 # Tools
 
-This file describes every tool of the `nexus` MCP server: first the six local tools,
+This file describes every tool of the `nexus` MCP server: first the seven local tools,
 then the workspace tools (from [Workspace tools](#workspace-tools)). The Workbench API
 behind the workspace tools is specified in [contract.md](contract.md).
 
 # Local tools
 
-Six tools that run on files on your own machine. They need no account and no network,
+Seven tools that run on files on your own machine. They need no account and no network,
 except when a comparison takes one side from the workspace (see
-[Workspace sides](#workspace-sides-for-the-comparisons)). Five only read; `preprocess`
+[Workspace sides](#workspace-sides-for-the-comparisons)). Six only read; `preprocess`
 writes one new file. A coding agent calls them through the MCP server; from Python they
 are in `nexus_workbench.local.api`.
 
@@ -407,6 +407,54 @@ sides use one and the same stage throughout.
 
 Limits: the two files must have the same number of epochs (a mismatch is an error, never a
 silent trim). At most 200,000 epochs.
+
+## sleep_statistics
+
+Sleep times, latencies, continuity and stage shares of one hypnogram.
+
+Arguments:
+
+- `path` (text): the hypnogram (format below).
+- `epoch_sec` (number, default 30): the hypnogram's epoch length.
+- `lights_off_sec`, `lights_on_sec` (numbers, optional): seconds from the start of the
+  hypnogram. Only epochs that lie wholly between them count. Left out, the whole file counts
+  as time in bed.
+
+Returned for the sample night:
+
+```json
+{
+  "fileId": "44a879051ff1", "epochSec": 30.0, "epochs": 960, "inBed": {"fromSec": 0.0, "toSec": 28800.0, "epochs": 960, "wholeFile": true},
+  "timeInBedMin": 480.0, "sleepPeriodMin": 465.0, "totalSleepMin": 460.0,
+  "sleepEfficiencyPct": 95.83, "sleepMaintenancePct": 98.92,
+  "sleepOnsetLatencyMin": 10.0, "remLatencyMin": 80.5,
+  "wasoMin": 5.0, "wakeAfterFinalAwakeningMin": 5.0,
+  "awakenings": 5, "stageShifts": 29, "stageShiftsPerSleepHour": 3.78,
+  "stages": {
+    "N1": {"minutes": 18.0, "pctOfSleep": 3.91, "latencyMin": 10.0},
+    "N2": {"minutes": 313.0, "pctOfSleep": 68.04, "latencyMin": 13.0},
+    "N3": {"minutes": 44.0, "pctOfSleep": 9.57, "latencyMin": 28.0},
+    "R": {"minutes": 85.0, "pctOfSleep": 18.48, "latencyMin": 90.5}
+  },
+  "unscored": {"totalMin": 0.0, "beforeOnsetMin": 0.0, "inSleepPeriodMin": 0.0},
+  "firstColumn": "epoch_index"
+}
+```
+
+- Give the lights when you know them. A recording that runs long before or after bedtime makes
+  `sleepOnsetLatencyMin` too long and `sleepEfficiencyPct` too low. `inBed.wholeFile` is `true`
+  when neither was given.
+- `sleepPeriodMin` runs from the first to the last epoch of sleep. `totalSleepMin` counts only
+  epochs scored N1, N2, N3 or R. `sleepEfficiencyPct` is total sleep over time in bed;
+  `sleepMaintenancePct` is total sleep over the sleep period.
+- `wasoMin` is wake inside the sleep period. `wakeAfterFinalAwakeningMin` is the wake after it.
+  Some definitions of WASO include both; add them for that one, and say which you report.
+- `remLatencyMin` runs from sleep onset. `stages.*.latencyMin` runs from lights off.
+- `awakenings` counts unbroken runs of wake inside the sleep period, from one epoch up.
+  `stageShifts` counts changes between neighbouring scored epochs there.
+- `null` means there is no such number, for example the latency to a stage that never came.
+- Unscored epochs count in the time in bed and nowhere else. With `unscored.beforeOnsetMin`
+  above 0, sleep may have begun earlier than the onset reported.
 
 ## compare_events
 

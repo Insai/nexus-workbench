@@ -3,8 +3,8 @@
 <!-- mcp-name: io.github.Insai/nexus-workbench -->
 
 One command adds Insai Workbench to Claude Code or Codex: `uvx nexus-workbench setup`.
-It gives your agent an MCP server named `nexus` with 23 tools and four prompts, and
-thirteen skills for sleep-EEG research. Six tools work on EDF files on your own computer, with no account. The others
+It gives your agent an MCP server named `nexus` with 24 tools and four prompts, and
+thirteen skills for sleep-EEG research. Seven tools work on EDF files on your own computer, with no account. The others
 read your Workbench workspace, where sleep researchers review EEG recordings, and, when
 you ask for it at sign-in, propose marks for review, give review tasks or ask for an
 analysis.
@@ -252,7 +252,7 @@ through the API; open it in Workbench) and `not_available` (`request_analysis`, 
 
 ## Tools
 
-The server has 23 tools: eight read tools, five detail tools, four write tools and six
+The server has 24 tools: eight read tools, five detail tools, four write tools and seven
 local tools. A token lists the read and local tools, and the detail and write tools its
 scopes cover.
 
@@ -312,6 +312,7 @@ Inputs, outputs, methods and a Python example are in [docs/tools.md](docs/tools.
 | `check_signal_quality` | Per channel, how many epochs are ok, suspect, flat or railed, and the longest bad stretches. |
 | `compute_band_power` | Delta, theta, alpha, sigma and beta power per EEG channel over clean epochs, and per sleep stage with a hypnogram. `same_epochs` makes channels rest on the same epochs, so they can be compared. |
 | `compare_hypnograms` | Agreement, Cohen's kappa, per-stage precision, recall and F1, and the confusion matrix for two hypnograms of one night. Also says whether one file is shifted, and whether disagreements sit at stage changes. |
+| `sleep_statistics` | Total sleep, efficiency, latencies, wake after sleep onset, awakenings and time per stage from one hypnogram, between lights off and lights on when you give them. |
 | `compare_events` | One-to-one matching of candidate events to reference events, with precision, recall, F1 and a shuffled null. Also how late or early matched events are, how well they overlap, and results per sleep stage with a hypnogram. |
 | `preprocess` | Writes a new EDF: band-pass, 50 or 60 Hz notch, resample and channel choice. Never changes the input. A notch or high edge at or above half a channel's sample rate is skipped on that channel and listed in `notes`. |
 
@@ -364,7 +365,8 @@ structured data for the agent:
 {"ok": false, "code": "not_signed_in", "reason": "Not signed in.",
  "howToFix": ["nexus-workbench login"],
  "localAlternative": ["inspect_edf", "check_signal_quality", "compute_band_power",
-                      "compare_hypnograms", "compare_events", "preprocess"],
+                      "compare_hypnograms", "compare_events",
+                      "sleep_statistics", "preprocess"],
  "requestId": null, "retryAfter": null}
 ```
 

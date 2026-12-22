@@ -29,6 +29,7 @@ def local_calls(night: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "check_signal_quality": {"path": night["edf"]},
         "compute_band_power": {"path": night["edf"], "hypnogram_path": night["hypnogram"]},
         "compare_hypnograms": {"path_a": night["hypnogram"], "path_b": night["hypnogramScorer2"]},
+        "sleep_statistics": {"path": night["hypnogram"]},
         "compare_events": {
             "reference_path": night["eventsReference"],
             "candidate_path": night["eventsCandidate"],
@@ -48,7 +49,7 @@ def test_local_tools_are_listed_closed_world_with_schemas() -> None:
             return await client.list_tools()
 
     tools = {t.name: t for t in anyio.run(go).tools}
-    assert len(tools) == 14
+    assert len(tools) == 15
     for name in LOCAL_TOOLS:
         tool = tools[name]
         # The comparisons can take one side from the workspace, so they may reach Workbench.

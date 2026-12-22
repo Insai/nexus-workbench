@@ -17,7 +17,7 @@ import numpy as np
 
 from . import bandpower as bp
 from . import quality as q
-from . import staging
+from . import sleepstats, staging
 from .edf import EdfFile, Header
 from .errors import LocalToolError
 from .events import Event, MatchTooLong, by_stage, score_events, shuffled_null, timing
@@ -593,6 +593,68 @@ def compare_hypnograms(
     )
 
 
+# ----------------------------------------------------------------------------- sleep statistics
+
+
+def _in_bed(n: int, ep: float, off: float | None, on: float | None) -> tuple[int, int]:
+    """The whole epochs between lights off and lights on, as a slice."""
+    total = n * ep
+    a = 0.0 if off is None else _nonneg(off, "lights_off_sec", 7 * 86400)
+    b = total if on is None else _nonneg(on, "lights_on_sec", 7 * 86400)
+    if b > total:
+        raise LocalToolError(
+            f"lights_on_sec is {b:g} s, but the hypnogram ends at {total:g} s ({n} epochs of "
+            f"{ep:g} s). Check epoch_sec, or leave lights_on_sec out to use the whole file."
+        )
+    # Epochs that lie wholly in bed; the small slack absorbs rounding of a boundary itself.
+    first, last = math.ceil(a / ep - 1e-6), math.floor(b / ep + 1e-6)
+    if last - first < 1:
+        raise LocalToolError(
+            "There is no whole epoch between lights_off_sec and lights_on_sec. Both are seconds "
+            "from the start of the hypnogram, and lights on must be the later one."
+        )
+    return first, last
+
+
+def sleep_statistics(
+    path: str | Supplied,
+    epoch_sec: float = 30.0,
+    lights_off_sec: float | None = None,
+    lights_on_sec: float | None = None,
+) -> dict[str, Any]:
+    """Sleep times, latencies, continuity and stage shares of one hypnogram.
+
+    ``lights_off_sec`` and ``lights_on_sec`` are seconds from the start of the hypnogram;
+    without them the whole file counts as time in bed.
+    """
+    ep = _epoch_sec(epoch_sec)
+    text, file_id, name = _text_input(path, "hypnogram")
+    stages, first_column = read_hypnogram(text, name)
+    first, last = _in_bed(len(stages), ep, lights_off_sec, lights_on_sec)
+    stats = sleepstats.sleep_statistics(stages[first:last], ep)
+
+    def rounded(v: Any) -> Any:
+        if isinstance(v, dict):
+            return {k: rounded(w) for k, w in v.items()}
+        return rnd(v, 2) if isinstance(v, float) else v
+
+    return json_safe(
+        {
+            "fileId": file_id,
+            "epochSec": ep,
+            "epochs": len(stages),
+            "inBed": {
+                "fromSec": first * ep,
+                "toSec": last * ep,
+                "epochs": last - first,
+                "wholeFile": lights_off_sec is None and lights_on_sec is None,
+            },
+            **rounded(stats),
+            "firstColumn": first_column,
+        }
+    )
+
+
 # ----------------------------------------------------------------------------- events
 
 
@@ -798,4 +860,5 @@ __all__ = [
     "compute_band_power",
     "inspect_edf",
     "preprocess",
+    "sleep_statistics",
 ]

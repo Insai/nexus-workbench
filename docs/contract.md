@@ -500,10 +500,10 @@ and the server uppercase the input and drop spaces and hyphens.
 ## 6. Local tools (no account, no network)
 
 These run on files on the user's own machine. Their exact inputs and outputs
-are in `docs/tools.md`. There are six. Names are fixed:
+are in `docs/tools.md`. There are seven. Names are fixed:
 
 `inspect_edf`, `check_signal_quality`, `compute_band_power`,
-`compare_hypnograms`, `compare_events`, `preprocess`.
+`compare_hypnograms`, `compare_events`, `sleep_statistics`, `preprocess`.
 
 Rules for all of them:
 
