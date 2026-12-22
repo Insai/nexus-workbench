@@ -673,23 +673,26 @@ def stage_sleep(
     with _open_edf(path) as edf:
         _need_continuous(edf)
         chosen: dict[str, int | None] = {}
+        notes: list[str] = []
         for kind, channel in given.items():
             if channel is None:
-                chosen[kind] = autostage.default_channel(edf, kind)
+                chosen[kind], note = autostage.default_channel(edf, kind)
+                notes += [note] if note else []
             elif kind != "eeg" and str(channel).strip().lower() == "none":
                 chosen[kind] = None
             else:
                 chosen[kind] = _select(edf.header, [channel])[0]
         if chosen["eeg"] is None:
             raise LocalToolError(
-                "No EEG channel could be picked by name. Call inspect_edf and pass eeg as a "
+                (f"{notes[0]} " if notes else "")
+                + "No EEG channel could be picked by name. Call inspect_edf and pass eeg as a "
                 "label, ch<N> or a position."
             )
         used = [i for i in chosen.values() if i is not None]
         if len(set(used)) != len(used):
             raise LocalToolError("eeg, eog and emg must be different channels.")
         named = {kind: channel is not None for kind, channel in given.items()}
-        return autostage.stage_sleep(edf, chosen, named, age=age, sex=sex, out=out)
+        return autostage.stage_sleep(edf, chosen, named, notes, age=age, sex=sex, out=out)
 
 
 # ----------------------------------------------------------------------------- events
@@ -898,4 +901,5 @@ __all__ = [
     "inspect_edf",
     "preprocess",
     "sleep_statistics",
+    "stage_sleep",
 ]

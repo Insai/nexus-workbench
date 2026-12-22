@@ -329,6 +329,7 @@ nothing is downloaded when it runs and no recording leaves your computer:
 uv tool install --python 3.12 "nexus-workbench[yasa]@latest"
 ```
 
+On a Mac it also needs OpenMP: `brew install libomp`. The tool says so when it is missing.
 Then restart the agent session. To update later, run the same line again: the plain update
 command in [Update](#update) removes the add-on. The stages are a machine's; have a scorer
 check them. If you publish with them, cite YASA:

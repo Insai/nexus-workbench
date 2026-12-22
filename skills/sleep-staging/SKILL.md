@@ -27,13 +27,14 @@ sleep times. A machine's stages are a starting point for a scorer, not a replace
 1. Run `inspect_edf` to see the channels, and `check_signal_quality` if the signal has not
    been checked yet.
 2. Call `stage_sleep` with `path`. It picks a central EEG, an EOG and a chin EMG by name. If
-   the names are not standard (`ch<N>`), ask which channel is which and pass `eeg`, `eog` and
+   the names are not standard (`ch<N>`), or a note says an EOG or EMG was left out, ask which channel is which and pass `eeg`, `eog` and
    `emg`. Pass `"none"` to leave out the EOG or EMG.
    Give it the unfiltered recording, not a `preprocess` output: YASA filters by itself.
-3. If the error code is `addon_required`, YASA is not installed. Show the command in
-   `howToFix` for the researcher to run in their own terminal, say it takes about 430 MB, and
-   stop. Do not stage the night another way.
-4. Read the result.
+3. If the error code is `addon_required`, YASA is not installed (about 430 MB) or a library it
+   needs is missing. Give the reason and show the command in `howToFix` for the researcher to
+   run in their own terminal, then stop. Do not stage the night another way.
+4. If the call times out, check whether the new file exists before calling again.
+5. Read the result.
 
 | Key | Meaning |
 |---|---|

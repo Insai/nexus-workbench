@@ -24,10 +24,10 @@ from typing import Any
 from mcp.types import CallToolResult, TextContent
 
 from .client import ENV_API_URL, ScopeRequired, WorkbenchError
+from .install import UPGRADE
 
 LOGIN = "nexus-workbench login"
 DOCTOR = "nexus-workbench doctor"
-UPGRADE = "uv tool install nexus-workbench@latest"
 RESTART = "Restart the agent session so the tools of the new scopes are listed."
 REQUEST_ACCESS = (
     "In Workbench, open the account menu, choose Connect an agent, then Request agent access."

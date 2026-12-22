@@ -19,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from ..install import INSTALL_YASA
 from . import quality as q
 from .edf import EdfFile
 from .errors import LocalToolError
@@ -42,56 +43,107 @@ MAX_EPOCHS = 5760
 LOW_CONFIDENCE = 0.5
 DEFAULT_SUFFIX = "_yasa_stages.csv"
 
-INSTALL = 'uv tool install --python 3.12 "nexus-workbench[yasa]@latest"'
+#: Most samples read in one call, over all channels (a night of 3 channels at 512 Hz fits).
+MAX_SAMPLES = 75_000_000
+
+INSTALL = INSTALL_YASA
+RESTART = "Restart the agent session."
 MIN_PYTHON = (3, 11)
 
 #: Stage names as YASA writes them, in the order of ``STAGES``.
 _YASA_STAGES = ("WAKE", "N1", "N2", "N3", "REM")
 _CENTRAL = ("C4", "C3", "CZ")
-_CHIN = re.compile(r"CHIN|SUBMENTAL|EMG", re.IGNORECASE)
-_LEG = re.compile(r"LEG|TIB|LAT|RAT", re.IGNORECASE)
+_MASTOID = ("A1", "A2", "M1", "M2")
+#: Labels that say chin, then labels that say EMG and nothing about where. Any other EMG (a leg,
+#: an arm, a side) is never picked: the model would take it for a chin.
+_CHIN = re.compile(r"CHIN|SUBMENT|MENTALIS", re.IGNORECASE)
+_PLAIN_EMG = re.compile(r"^(EMG[\s_]*)?EMG\d?([-/]EMG\d?)?$", re.IGNORECASE)
 
 
 def need_yasa() -> None:
-    """Raise the one error a person sees when the add-on is missing."""
-    if importlib.util.find_spec("yasa") is not None:
-        return
-    old = (
-        f" It needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or later, and this copy runs on "
-        f"{sys.version_info[0]}.{sys.version_info[1]}."
-        if sys.version_info[:2] < MIN_PYTHON
-        else ""
-    )
-    raise LocalToolError(
-        "Automatic staging needs the YASA add-on, which is not installed (about 430 MB)."
-        f"{old} Install it with `{INSTALL}`, then restart the agent session.",
-        code="addon_required",
-        how_to_fix=(INSTALL, "Restart the agent session."),
-    )
+    """Raise the one error a person sees when the add-on is missing or cannot start."""
+    if importlib.util.find_spec("yasa") is None:
+        old = (
+            f" It needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or later, and this copy runs on "
+            f"{sys.version_info[0]}.{sys.version_info[1]}."
+            if sys.version_info[:2] < MIN_PYTHON
+            else ""
+        )
+        raise LocalToolError(
+            "Automatic staging needs the YASA add-on, which is not installed (about 430 MB)."
+            f"{old} Install it with `{INSTALL}`, then restart the agent session.",
+            code="addon_required",
+            how_to_fix=(INSTALL, RESTART),
+        )
+    # YASA loads LightGBM only when it stages, and LightGBM needs a system library that its
+    # package does not bring. Without this check the failure would look like a bad recording.
+    try:
+        _import_lightgbm()
+    except (ImportError, OSError):
+        fix = {
+            "darwin": "brew install libomp",
+            "linux": "sudo apt-get install libgomp1",
+        }.get(sys.platform)
+        raise LocalToolError(
+            "The YASA add-on is installed but cannot start: LightGBM, which it uses, did not "
+            "load. It usually lacks the OpenMP library. "
+            + (f"Install that with `{fix}`" if fix else "Install OpenMP for this system")
+            + ", then restart the agent session. The recording is not the problem.",
+            code="addon_required",
+            how_to_fix=(fix, RESTART) if fix else (RESTART,),
+        ) from None
+
+
+def _import_lightgbm() -> None:
+    with contextlib.redirect_stdout(sys.stderr):
+        import lightgbm  # noqa: F401, PLC0415
+
+
+def _core(label: str) -> str:
+    """A label without its type: ``EEG C4-M1`` gives ``C4-M1``."""
+    return re.sub(r"^(EEG|EOG|EMG)[\s_:-]+", "", label.strip(), flags=re.IGNORECASE).strip()
 
 
 def _site(label: str) -> str:
     """The recording site of a label: ``EEG C4-M1`` gives ``C4``."""
-    core = re.sub(r"^(EEG|EOG|EMG)[\s_:]+", "", label.strip(), flags=re.IGNORECASE)
-    return re.split(r"[-:/|]", core)[0].strip().upper()
+    return re.split(r"[-:/|]", _core(label))[0].strip().upper()
 
 
-def default_channel(edf: EdfFile, kind: str) -> int | None:
-    """The channel used when none was named: a central EEG first, any EOG, a chin EMG."""
+def default_channel(edf: EdfFile, kind: str) -> tuple[int | None, str | None]:
+    """The channel used when none was named, and a note when one was passed over.
+
+    A central EEG first, never a mastoid alone; the first EOG; an EMG only when its label says
+    chin or says nothing about where it sits.
+    """
     h = edf.header
-    usable = [
+    typed = [
         i
         for i in h.signal_indices
-        if guess_type(h.labels[i]) == kind
-        and to_microvolts(h.units[i]) is not None
-        and h.fs(i) > MIN_RATE_HZ
+        if guess_type(h.labels[i]) == kind and to_microvolts(h.units[i]) is not None
     ]
     if kind == "eeg":
-        central = [i for site in _CENTRAL for i in usable if _site(h.labels[i]) == site]
-        usable = central or usable
+        typed = [i for i in typed if _core(h.labels[i]).upper() not in _MASTOID]
+        typed.sort(key=lambda i: _rank(_site(h.labels[i]), _CENTRAL))
     elif kind == "emg":
-        usable = [i for i in usable if _CHIN.search(h.labels[i]) and not _LEG.search(h.labels[i])]
-    return usable[0] if usable else None
+        chin = [i for i in typed if _CHIN.search(h.labels[i])]
+        plain = [i for i in typed if _PLAIN_EMG.match(h.labels[i].strip())]
+        if typed and not (chin or plain):
+            return None, (
+                "The EMG was left out: no channel is labelled as a chin EMG. If one is, pass it "
+                "as emg."
+            )
+        typed = chin or plain
+    fast = [i for i in typed if h.fs(i) > MIN_RATE_HZ]
+    if typed and not fast:
+        return None, (
+            f"The {kind.upper()} was left out: it is sampled at {h.fs(typed[0]):g} Hz, and YASA "
+            f"needs more than {MIN_RATE_HZ:g} Hz."
+        )
+    return (fast[0] if fast else None), None
+
+
+def _rank(site: str, order: tuple[str, ...]) -> int:
+    return order.index(site) if site in order else len(order)
 
 
 def _read_uv(edf: EdfFile, i: int) -> np.ndarray:
@@ -129,16 +181,26 @@ def _output_path(src: str, out: object) -> str:
 
 
 def _write_new(target: str, text: str) -> None:
+    """Create ``target``, which must not exist. A write that fails leaves nothing behind."""
     name = display_name(target)
+    failed = LocalToolError(
+        f"{name} could not be written. Check the free space and the folder's permissions."
+    )
     try:
-        with open(target, "x", encoding="utf-8", newline="\n") as f:
-            f.write(text)
+        f = open(target, "x", encoding="utf-8", newline="\n")  # noqa: SIM115
     except FileExistsError:
         raise LocalToolError(f"{name} already exists. stage_sleep never replaces a file.") from None
     except OSError:
-        raise LocalToolError(
-            f"{name} could not be written. Check the free space and the folder's permissions."
-        ) from None
+        raise failed from None
+    try:
+        with f:
+            f.write(text)
+    except BaseException as exc:
+        with contextlib.suppress(OSError):
+            os.unlink(target)
+        if isinstance(exc, OSError):
+            raise failed from None
+        raise
 
 
 def _metadata(age: object, sex: object) -> dict[str, int] | None:
@@ -151,8 +213,8 @@ def _metadata(age: object, sex: object) -> dict[str, int] | None:
         years = math.nan if isinstance(age, bool) else float(age)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         years = math.nan
-    if not 0 < years < 120:
-        raise LocalToolError("age must be a number of years between 0 and 120.")
+    if not 1 <= years < 120:
+        raise LocalToolError("age must be a number of years, at least 1 and under 120.")
     if sex not in ("female", "male"):
         raise LocalToolError('sex must be "female" or "male".')
     return {"age": int(years), "male": int(sex == "male")}
@@ -216,6 +278,7 @@ def stage_sleep(
     edf: EdfFile,
     chosen: dict[str, int | None],
     named: dict[str, bool],
+    notes: list[str],
     *,
     age: object,
     sex: object,
@@ -236,7 +299,13 @@ def stage_sleep(
             f"{edf.name} is longer than {MAX_EPOCHS * EPOCH_SEC / 3600:g} hours. Stage one night "
             "at a time."
         )
-    notes: list[str] = []
+    samples = sum(int(h.fs(i) * EPOCH_SEC) * n for i in chosen.values() if i is not None)
+    if samples > MAX_SAMPLES:
+        raise LocalToolError(
+            f"These channels hold {samples / 1e6:.0f} million samples; one call takes at most "
+            f"{MAX_SAMPLES / 1e6:.0f} million. Leave out the EOG or EMG, or stage a copy made "
+            "with preprocess and resample_hz alone (no filter)."
+        )
     dead = np.zeros(n, dtype=bool)
     signals: dict[str, tuple[np.ndarray, float]] = {}
     rows: dict[str, dict[str, Any] | None] = {"eeg": None, "eog": None, "emg": None}
@@ -286,6 +355,12 @@ def stage_sleep(
         notes.append(
             f"The recording is {n * EPOCH_SEC / 3600:.1f} hours. YASA's models learned from whole "
             "nights and are less reliable on naps and parts of a night."
+        )
+
+    if dead.all():
+        raise LocalToolError(
+            f"{safe_label(h.labels[eeg], eeg + 1) if eeg is not None else 'The EEG'} is flat or "
+            "railed in every epoch, so it cannot be staged from. Choose another eeg channel."
         )
 
     codes, proba, version, model = run_yasa(signals, meta)

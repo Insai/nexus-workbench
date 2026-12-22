@@ -37,6 +37,7 @@ from .client import (
     display_name,
     safe_text,
 )
+from .install import UPGRADE
 
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
 CODE_LENGTH = 8
@@ -404,7 +405,7 @@ def login_with_browser(
     except auth.InvalidTokenError:
         raise LoginFailed(
             "Workbench sent a token this version cannot read. "
-            "Update with `uv tool install nexus-workbench@latest` and try again."
+            f"Update with `{UPGRADE}` and try again."
         ) from None
     return _finish(
         client,

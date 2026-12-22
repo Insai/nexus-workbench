@@ -37,6 +37,7 @@ from .client import (
     resolve_api_base,
     safe_text,
 )
+from .install import UPGRADE
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ SERVER_NAME = "nexus"
 NOT_SIGNED_IN = "Not signed in. Run `nexus-workbench login` in a terminal, then try again."
 SERVER_NOT_UNDERSTOOD = (
     "The Workbench server returned an answer this version does not understand. "
-    "Update with `uv tool install nexus-workbench@latest`, then try again."
+    f"Update with `{UPGRADE}`, then try again."
 )
 DEFAULT_RECORDINGS_LIMIT = 50
 

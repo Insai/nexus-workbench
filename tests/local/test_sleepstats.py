@@ -96,3 +96,11 @@ def test_impossible_lights_are_plain_errors(
     p.write_text("N2\n" * 10)
     with pytest.raises(api.LocalToolError, match=message):
         api.sleep_statistics(str(p), **args)
+
+
+def test_lights_that_fall_inside_an_epoch_leave_it_out(tmp_path: Path) -> None:
+    """Only epochs wholly between the lights count, at both ends."""
+    p = tmp_path / "h.txt"
+    p.write_text("\n".join(["W", "N2", "N2", "N2", "W"]))
+    r = api.sleep_statistics(str(p), lights_off_sec=31, lights_on_sec=119)
+    assert r["inBed"] == {"fromSec": 60, "toSec": 90, "epochs": 1, "wholeFile": False}

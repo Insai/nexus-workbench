@@ -37,7 +37,7 @@ numbers, `true`, `false` and `null`. A number that cannot be computed is `null`,
 Every expected failure (missing file, not an EDF, mismatched lengths, unreadable hypnogram)
 raises `LocalToolError` with a message that says what happened and what to do.
 
-Rules shared by all six:
+Rules shared by all of them:
 
 - The EDF header's identity fields (the patient field with name, id and birth date, the
   recording field with its free text, and the start date and time) are never parsed, kept or
@@ -466,14 +466,19 @@ It needs the `yasa` extra (about 430 MB, Python 3.11 or later): `uv tool install
 downloaded when the tool runs. Without it, the tool answers with the code `addon_required`
 and that command.
 
+YASA also needs the OpenMP library, which its packages do not bring. On a Mac without it, the
+tool answers `addon_required` with `brew install libomp`; on Debian or Ubuntu, with `sudo
+apt-get install libgomp1`.
+
 Arguments:
 
 - `path` (text): the EDF file, unfiltered. YASA filters by itself.
 - `eeg` (label, `ch<N>` or position, optional): default a central channel (C4, then C3, then
-  Cz), else the first EEG.
-- `eog`, `emg` (the same, or `"none"`, optional): default the first EOG and the first chin EMG.
-  Leg EMG is never picked by default.
-- `age` (years) and `sex` (`"female"` or `"male"`), optional, both or neither: some of YASA's
+  Cz), else the first EEG that is not a mastoid.
+- `eog`, `emg` (the same, or `"none"`, optional): default the first EOG, and the first
+  EMG whose label says chin, else one labelled just `EMG`, `EMG1` or `EMG1-EMG2`. An EMG whose
+  label says anything else (a leg, an arm, a side) is not used, and `notes` says so.
+- `age` (years, from 1) and `sex` (`"female"` or `"male"`), optional, both or neither: some of YASA's
   models use them. The result does not repeat them.
 - `out` (text, optional): the new file, or a folder for it. Default:
   `<name>_yasa_stages.csv` next to the input. It must end in `.csv` and must not exist.
@@ -508,8 +513,8 @@ Output, for a synthetic night:
 
 - `stager` names the tool, its version and which of its models ran.
 - `epochsUnscored` counts epochs whose EEG is flat or railed by the rules of
-  `check_signal_quality`. They are written as `?`. YASA would give them a stage, but there is
-  no EEG to stage: a change of 0.0000000000001 µV can change its answer.
+  `check_signal_quality`. They are written as `?`. YASA would give them a stage, but
+  there is no EEG in them to stage.
 - `meanConfidence` and `confidence` are the probability YASA gives its own choice. That is not
   accuracy. `lowEpochs` counts epochs below `lowThreshold`; a scorer should look there first.
 - `epochsNotOk` counts the epochs `check_signal_quality` would not class `ok`.
@@ -521,7 +526,9 @@ probability of each stage (`p_W`, `p_N1`, `p_N2`, `p_N3`, `p_R`). Its first line
 machine made it. `compare_hypnograms`, `sleep_statistics`, `compute_band_power` and
 `compare_events` read it as it is.
 
-Limits: 30 s epochs only; channels sampled above 80 Hz; from 5 minutes to 48 hours. YASA's
+Limits: 30 s epochs only; channels sampled above 80 Hz; from 5 minutes to 48 hours and at
+most 75,000,000 samples over the channels used. A night takes seconds to a minute. If a client
+gives up first, the file may still have been written: look for it before running again. YASA's
 models learned from whole nights of standard sleep recordings with central EEG. On naps,
 headbands and in-ear sensors its accuracy is not known: compare it with a scorer first. N1 is
 its least accurate stage. Cite [Vallat & Walker, eLife 2021](https://doi.org/10.7554/eLife.70092)

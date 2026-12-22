@@ -25,6 +25,7 @@ from pathlib import Path
 import platformdirs
 
 from . import __version__
+from .install import UPGRADE
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +35,6 @@ TIMEOUT_SECONDS = 2.0
 #: How long one answer from PyPI (or one failed attempt) is kept.
 CHECK_EVERY_SECONDS = 24 * 3600
 CACHE_FILE = "update-check.json"
-#: Not ``uv tool upgrade``: setup installs an exact version, and uv keeps that pin on upgrade.
-UPGRADE = "uv tool install nexus-workbench@latest"
 
 _RELEASE = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
 
