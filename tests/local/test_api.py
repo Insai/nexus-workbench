@@ -34,6 +34,7 @@ def _all_outputs(night: dict[str, Any]) -> list[dict[str, Any]]:
         api.compute_band_power(night["edf"], hypnogram_path=night["hypnogram"]),
         api.compare_hypnograms(night["hypnogram"], night["hypnogramScorer2"]),
         api.compare_events(night["eventsReference"], night["eventsCandidate"], recording_hours=1.0),
+        api.sleep_statistics(night["hypnogram"]),
     ]
 
 

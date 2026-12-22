@@ -19,6 +19,7 @@ import httpx
 
 from . import __version__, auth
 from . import scopes as sc
+from .install import UPGRADE
 
 logger = logging.getLogger(__name__)
 
@@ -203,7 +204,7 @@ class NetworkError(WorkbenchError):
 class UnexpectedResponse(WorkbenchError):
     code = "unexpected_response"
     default_message = "Workbench sent an answer this version does not understand."
-    default_hint = "Update with `uv tool install nexus-workbench@latest`, then try again."
+    default_hint = f"Update with `{UPGRADE}`, then try again."
 
 
 class ScopeRequired(WorkbenchError):

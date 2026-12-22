@@ -39,3 +39,29 @@ jobs:
         run: uv run ruff format --check .
       - name: Build
         run: uv build
+
+  yasa:
+    name: With the YASA add-on, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install
+        run: uv sync --extra yasa
+      - name: OpenMP, as the docs tell a Mac user to install it
+        if: runner.os == 'macOS'
+        run: brew install libomp
+      - name: The add-on is installed, so its tests run
+        run: uv run --extra yasa python -c "import yasa; print(yasa.__version__)"
+      - name: Tests
+        run: uv run --extra yasa pytest -q tests/local/test_autostage.py tests/test_mcp_local.py

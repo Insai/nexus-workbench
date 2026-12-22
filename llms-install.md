@@ -26,7 +26,7 @@ need [uv](https://docs.astral.sh/uv/) and Python 3.10 or later.
    }
    ```
 
-2. Try it signed out. Six local tools work on files on this computer with no account and
+2. Try it signed out. Eight local tools work on files on this computer with no account and
    send nothing anywhere. To have files to try them on:
 
    ```sh

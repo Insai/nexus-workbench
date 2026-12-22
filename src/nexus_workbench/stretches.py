@@ -15,6 +15,7 @@ import re
 from typing import Any
 
 from .bridge import BridgeError, checked_codes
+from .install import UPGRADE
 
 STAGES = ("W", "N1", "N2", "N3", "R")
 #: The quality letters (``get_quality`` ``perEpoch``) each threshold accepts. ``any``: no
@@ -89,7 +90,7 @@ def _grades(quality: Any, epoch: float, n_epochs: int) -> str | None:
     if not isinstance(letters, str) or not _GRADES.match(letters):
         raise BridgeError(
             "The workspace sent per-epoch quality this version does not understand. "
-            "Update with `uv tool install nexus-workbench@latest`, then try again.",
+            f"Update with `{UPGRADE}`, then try again.",
             code="unexpected_response",
         )
     q_epoch = quality.get("epochSec")

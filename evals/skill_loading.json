@@ -6,6 +6,7 @@
     {"prompt": "Compute band power per sleep stage for ./nexus-sample/sample_night.edf with the hypnogram ./nexus-sample/sample_hypnogram.csv", "skill": "band-power-by-stage", "readme": true},
     {"prompt": "Compare the events in ./nexus-sample/sample_events_candidate.json with ./nexus-sample/sample_events_reference.csv", "skill": "event-detector-eval"},
     {"prompt": "What's in ./nexus-sample/sample_night.edf? Is it usable?", "skill": "edf-intake"},
+    {"prompt": "Stage ./nexus-sample/sample_night.edf and tell me the sleep efficiency", "skill": "sleep-staging"},
     {"prompt": "Remove the 50 Hz hum from ./nexus-sample/sample_night.edf and downsample it to 64 Hz", "skill": "preprocess-and-qc"},
     {"prompt": "Sign me in to Workbench so you can propose marks", "skill": "connect-workbench"},
     {"prompt": "Put the flat stretches of my recording on the Workbench desk and send them to a reviewer", "skill": "review-loop"},

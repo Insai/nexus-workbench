@@ -1,15 +1,15 @@
 # Tools
 
-This file describes every tool of the `nexus` MCP server: first the six local tools,
+This file describes every tool of the `nexus` MCP server: first the eight local tools,
 then the workspace tools (from [Workspace tools](#workspace-tools)). The Workbench API
 behind the workspace tools is specified in [contract.md](contract.md).
 
 # Local tools
 
-Six tools that run on files on your own machine. They need no account and no network,
+Eight tools that run on files on your own machine. They need no account and no network,
 except when a comparison takes one side from the workspace (see
-[Workspace sides](#workspace-sides-for-the-comparisons)). Five only read; `preprocess`
-writes one new file. A coding agent calls them through the MCP server; from Python they
+[Workspace sides](#workspace-sides-for-the-comparisons)). Six only read; `preprocess`
+and `stage_sleep` each write one new file. A coding agent calls them through the MCP server; from Python they
 are in `nexus_workbench.local.api`.
 
 From Python, with the sample night written by `nexus-workbench sample`:
@@ -37,7 +37,7 @@ numbers, `true`, `false` and `null`. A number that cannot be computed is `null`,
 Every expected failure (missing file, not an EDF, mismatched lengths, unreadable hypnogram)
 raises `LocalToolError` with a message that says what happened and what to do.
 
-Rules shared by all six:
+Rules shared by all of them:
 
 - The EDF header's identity fields (the patient field with name, id and birth date, the
   recording field with its free text, and the start date and time) are never parsed, kept or
@@ -69,8 +69,8 @@ Rules shared by all six:
 - No tool returns raw samples or per-epoch arrays. Lists that can grow have a cap, and the
   output says when a cap was hit (`"truncated": true`).
 - Same input, same output.
-- Only `preprocess` writes anything: one new EDF file, never over its input or any file
-  that exists.
+- Only `preprocess` (one new EDF file) and `stage_sleep` (one new hypnogram) write anything,
+  never over their input or any file that exists.
 - Only regular files are read. Folders, devices, pipes and symbolic link loops are refused.
   An EDF must have a valid header whatever its extension. Text inputs are limited to 10 MB.
 
@@ -407,6 +407,156 @@ sides use one and the same stage throughout.
 
 Limits: the two files must have the same number of epochs (a mismatch is an error, never a
 silent trim). At most 200,000 epochs.
+
+## sleep_statistics
+
+Sleep times, latencies, continuity and stage shares of one hypnogram.
+
+Arguments:
+
+- `path` (text): the hypnogram (format below).
+- `epoch_sec` (number, default 30): the hypnogram's epoch length.
+- `lights_off_sec`, `lights_on_sec` (numbers, optional): seconds from the start of the
+  hypnogram. Only epochs that lie wholly between them count. Left out, the whole file counts
+  as time in bed.
+
+Returned for the sample night:
+
+```json
+{
+  "fileId": "44a879051ff1", "epochSec": 30.0, "epochs": 960, "inBed": {"fromSec": 0.0, "toSec": 28800.0, "epochs": 960, "wholeFile": true},
+  "timeInBedMin": 480.0, "sleepPeriodMin": 465.0, "totalSleepMin": 460.0,
+  "sleepEfficiencyPct": 95.83, "sleepMaintenancePct": 98.92,
+  "sleepOnsetLatencyMin": 10.0, "remLatencyMin": 80.5,
+  "wasoMin": 5.0, "wakeAfterFinalAwakeningMin": 5.0,
+  "awakenings": 5, "stageShifts": 29, "stageShiftsPerSleepHour": 3.78,
+  "stages": {
+    "N1": {"minutes": 18.0, "pctOfSleep": 3.91, "latencyMin": 10.0},
+    "N2": {"minutes": 313.0, "pctOfSleep": 68.04, "latencyMin": 13.0},
+    "N3": {"minutes": 44.0, "pctOfSleep": 9.57, "latencyMin": 28.0},
+    "R": {"minutes": 85.0, "pctOfSleep": 18.48, "latencyMin": 90.5}
+  },
+  "unscored": {"totalMin": 0.0, "beforeOnsetMin": 0.0, "inSleepPeriodMin": 0.0},
+  "firstColumn": "epoch_index"
+}
+```
+
+- Give the lights when you know them. A recording that runs long before or after bedtime makes
+  `sleepOnsetLatencyMin` too long and `sleepEfficiencyPct` too low. `inBed.wholeFile` is `true`
+  when neither was given.
+- `sleepPeriodMin` runs from the first to the last epoch of sleep. `totalSleepMin` counts only
+  epochs scored N1, N2, N3 or R. `sleepEfficiencyPct` is total sleep over time in bed;
+  `sleepMaintenancePct` is total sleep over the sleep period.
+- `wasoMin` is wake inside the sleep period. `wakeAfterFinalAwakeningMin` is the wake after it.
+  Some definitions of WASO include both; add them for that one, and say which you report.
+- `remLatencyMin` runs from sleep onset. `stages.*.latencyMin` runs from lights off.
+- `awakenings` counts unbroken runs of wake inside the sleep period, from one epoch up.
+  `stageShifts` counts changes between neighbouring scored epochs there.
+- `null` means there is no such number, for example the latency to a stage that never came.
+- Unscored epochs count in the time in bed and nowhere else. With `unscored.beforeOnsetMin`
+  above 0, sleep may have begun earlier than the onset reported.
+
+## stage_sleep
+
+Stages a night automatically with [YASA](https://yasa-sleep.org) and writes the hypnogram to
+a new file. The stages are a machine's, not a scorer's.
+
+It needs the `yasa` extra (about 430 MB, Python 3.11 or later): `uv tool install --python 3.12
+"nexus-workbench[yasa]@latest"`. YASA's trained models are part of it, so nothing is
+downloaded when the tool runs. Without it, the tool answers with the code `addon_required`
+and that command.
+
+YASA also needs the OpenMP library, which its packages do not bring. On a Mac without it, the
+tool answers `addon_required` with `brew install libomp`; on Debian or Ubuntu, with `sudo
+apt-get install libgomp1`.
+
+**How well it agrees with people.** Measured with nexus-workbench 0.4.0 and YASA 0.8.1 on eight
+nights of the public [Sleep-EDF](https://physionet.org/content/sleep-edfx/1.0.0/) set, the first
+night of subjects 0 to 7:
+
+| Against the human scoring | Mean | Lowest | Highest |
+|---|---|---|---|
+| Kappa | 0.77 | 0.67 | 0.83 |
+| F1, W | 0.86 | 0.79 | 0.96 |
+| F1, N1 | 0.45 | 0.30 | 0.62 |
+| F1, N2 | 0.87 | 0.83 | 0.91 |
+| F1, N3 | 0.78 | 0.53 | 0.90 |
+| F1, R | 0.90 | 0.70 | 0.95 |
+| Total sleep time, difference in minutes | -20 | -34 | 1 |
+
+- `stage_sleep` ran with its defaults, which picked Fpz-Cz and the horizontal EOG. No EMG was
+  used: these files hold it at 1 Hz. YASA learned from central EEG, and this one is frontal.
+- Each night ran from 30 minutes before sleep to 30 minutes after it. The human stages 3 and 4
+  count as N3. `compare_hypnograms` gave the kappa and F1.
+- N1 is weak throughout, N3 varies between nights, and total sleep time tends to come out short.
+- These are healthy adults. Compare it with a scorer on your own recordings before you rely on
+  it.
+- To repeat it, download the `SC40?1E0-PSG.edf` files of those subjects and their hypnograms,
+  then run `uv run --extra yasa python scripts/staging_accuracy.py <folder>` in a checkout.
+
+Arguments:
+
+- `path` (text): the EDF file, unfiltered. YASA filters by itself.
+- `eeg` (label, `ch<N>` or position, optional): default a central channel (C4, then C3, then
+  Cz), else the first EEG that is not a mastoid.
+- `eog`, `emg` (the same, or `"none"`, optional): default the first EOG, and the first
+  EMG whose label says chin, else one labelled just `EMG`, `EMG1` or `EMG1-EMG2`. An EMG whose
+  label says anything else (a leg, an arm, a side) is not used, and `notes` says so.
+- `age` (years, from 1) and `sex` (`"female"` or `"male"`), optional, both or neither: some of YASA's
+  models use them. The result does not repeat them.
+- `out` (text, optional): the new file, or a folder for it. Default:
+  `<name>_yasa_stages.csv` next to the input. It must end in `.csv` and must not exist.
+
+Output, for a synthetic night:
+
+```json
+{
+  "recordingId": "740cf667a430",
+  "stager": {"kind": "machine", "tool": "YASA", "version": "0.8.1", "model": "eeg+eog+emg"},
+  "epochSec": 30.0, "epochs": 360, "epochsUnscored": 8,
+  "channels": {
+    "eeg": {"index": 2, "label": "C4-M1", "sampleRateHz": 100.0, "chosenBy": "default", "epochsNotOk": 8},
+    "eog": {"index": 3, "label": "E1-M2", "sampleRateHz": 100.0, "chosenBy": "default", "epochsNotOk": 4},
+    "emg": {"index": 4, "label": "Chin1-Chin2", "sampleRateHz": 100.0, "chosenBy": "default", "epochsNotOk": 0}
+  },
+  "stages": {
+    "W": {"epochs": 42, "minutes": 21.0, "pctOfRecording": 11.67, "meanConfidence": 0.922},
+    "N1": {"epochs": 6, "minutes": 3.0, "pctOfRecording": 1.67, "meanConfidence": 0.506},
+    "N2": {"epochs": 229, "minutes": 114.5, "pctOfRecording": 63.61, "meanConfidence": 0.74},
+    "N3": {"epochs": 63, "minutes": 31.5, "pctOfRecording": 17.5, "meanConfidence": 0.972},
+    "R": {"epochs": 12, "minutes": 6.0, "pctOfRecording": 3.33, "meanConfidence": 0.712}
+  },
+  "confidence": {"mean": 0.798, "lowThreshold": 0.5, "lowEpochs": 8},
+  "output": "sample_night_yasa_stages.csv", "outputId": "24254902ffd7",
+  "notes": [
+    "The recording is 3.0 hours. YASA's models learned from whole nights and are less reliable on naps and parts of a night.",
+    "8 epochs have a flat or railed EEG and were left unscored (?)."
+  ]
+}
+```
+
+- `stager` names the tool, its version and which of its models ran.
+- `epochsUnscored` counts epochs whose EEG is flat or railed by the rules of
+  `check_signal_quality`. They are written as `?`. YASA would give them a stage, but
+  there is no EEG in them to stage.
+- `meanConfidence` and `confidence` are the probability YASA gives its own choice. That is not
+  accuracy. `lowEpochs` counts epochs below `lowThreshold`; a scorer should look there first.
+- `epochsNotOk` counts the epochs `check_signal_quality` would not class `ok`.
+- `notes` says when a limit applies: a recording shorter than 4 hours, an EEG channel that is
+  not central, more than 10 % of epochs not ok, a channel left out.
+
+The file has one row per 30 s epoch: `epoch` (from 0), `stage`, `confidence`, and the
+probability of each stage (`p_W`, `p_N1`, `p_N2`, `p_N3`, `p_R`). Its first line says which
+machine made it. `compare_hypnograms`, `sleep_statistics`, `compute_band_power` and
+`compare_events` read it as it is.
+
+Limits: 30 s epochs only; channels sampled above 80 Hz; from 5 minutes to 48 hours and at
+most 75,000,000 samples over the channels used. A night takes seconds to a minute. If a client
+gives up first, the file may still have been written: look for it before running again. YASA's
+models learned from whole nights of standard sleep recordings with central EEG. On naps,
+headbands and in-ear sensors its accuracy is not known: compare it with a scorer first. N1 is
+its least accurate stage. Cite [Vallat & Walker, eLife 2021](https://doi.org/10.7554/eLife.70092)
+when you publish with it.
 
 ## compare_events
 

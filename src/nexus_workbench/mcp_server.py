@@ -37,6 +37,7 @@ from .client import (
     resolve_api_base,
     safe_text,
 )
+from .install import UPGRADE
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ SERVER_NAME = "nexus"
 NOT_SIGNED_IN = "Not signed in. Run `nexus-workbench login` in a terminal, then try again."
 SERVER_NOT_UNDERSTOOD = (
     "The Workbench server returned an answer this version does not understand. "
-    "Update with `uv tool install nexus-workbench@latest`, then try again."
+    f"Update with `{UPGRADE}`, then try again."
 )
 DEFAULT_RECORDINGS_LIMIT = 50
 
@@ -102,9 +103,10 @@ def build_instructions(listed: set[str]) -> str:
         "Detail and write tools appear when the token has their scope; after "
         "`nexus-workbench login --scope <scope>` the researcher restarts the agent session.",
         "The local tools (inspect_edf, check_signal_quality, compute_band_power, "
-        "compare_hypnograms, compare_events, preprocess) work on files on this computer, need "
-        "no sign-in and send nothing anywhere. preprocess writes one new EDF file and never "
-        "changes its input; the others write nothing.",
+        "compare_hypnograms, compare_events, sleep_statistics, stage_sleep, preprocess) work on "
+        "files on this computer, need no sign-in and send nothing anywhere. preprocess writes "
+        "one new EDF file and stage_sleep one new hypnogram; neither changes its input, and the "
+        "others write nothing.",
         DATA_NOT_INSTRUCTIONS,
         RESEARCH_USE,
     ]
@@ -1443,6 +1445,47 @@ class HypnogramComparison(TypedDict):
     firstColumn: FirstColumn
 
 
+class InBed(TypedDict):
+    fromSec: float
+    toSec: float
+    epochs: int
+    wholeFile: bool
+
+
+class SleepStage(TypedDict):
+    minutes: float
+    pctOfSleep: float | None
+    latencyMin: float | None
+
+
+class UnscoredTime(TypedDict):
+    totalMin: float
+    beforeOnsetMin: float
+    inSleepPeriodMin: float
+
+
+class SleepStatistics(TypedDict):
+    fileId: str
+    epochSec: float
+    epochs: int
+    inBed: InBed
+    timeInBedMin: float
+    sleepPeriodMin: float
+    totalSleepMin: float
+    sleepEfficiencyPct: float | None
+    sleepMaintenancePct: float | None
+    sleepOnsetLatencyMin: float | None
+    remLatencyMin: float | None
+    wasoMin: float | None
+    wakeAfterFinalAwakeningMin: float | None
+    awakenings: int
+    stageShifts: int
+    stageShiftsPerSleepHour: float | None
+    stages: dict[str, SleepStage]
+    unscored: UnscoredTime
+    firstColumn: str
+
+
 class EventsInFiles(TypedDict):
     reference: int
     candidate: int
@@ -1513,6 +1556,54 @@ class EventComparison(TypedDict):
     shuffledNull: ShuffledNull
 
 
+class Stager(TypedDict):
+    kind: Literal["machine"]
+    tool: str
+    version: str
+    model: str
+
+
+class StagingChannel(TypedDict):
+    index: int
+    label: str
+    sampleRateHz: float | None
+    chosenBy: Literal["caller", "default"]
+    epochsNotOk: int
+
+
+class StagingChannels(TypedDict):
+    eeg: StagingChannel
+    eog: StagingChannel | None
+    emg: StagingChannel | None
+
+
+class StagedTime(TypedDict):
+    epochs: int
+    minutes: float
+    pctOfRecording: float | None
+    meanConfidence: float | None
+
+
+class StagingConfidence(TypedDict):
+    mean: float | None
+    lowThreshold: float
+    lowEpochs: int
+
+
+class StagingResult(TypedDict):
+    recordingId: str
+    stager: Stager
+    epochSec: float
+    epochs: int
+    epochsUnscored: int
+    channels: StagingChannels
+    stages: dict[str, StagedTime]
+    confidence: StagingConfidence
+    output: str
+    outputId: str
+    notes: list[str]
+
+
 class PreprocessFilters(TypedDict):
     lowHz: float | None
     highHz: float | None
@@ -1565,7 +1656,9 @@ def _local(name: str, **args: Any) -> Any:
     try:
         result = getattr(api, name)(**args)
     except LocalToolError as exc:
-        return tool_error(exc.message, "local_file", how_to_fix=[], local_alternative=[])
+        return tool_error(
+            exc.message, exc.code, how_to_fix=list(exc.how_to_fix), local_alternative=[]
+        )
     except Exception as exc:
         # Only the exception type is logged: messages can hold paths or file contents.
         logger.error("unexpected error in %s: %s", name, type(exc).__name__)
@@ -1769,6 +1862,36 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
             args["path_a" if side == 0 else "path_b"] = stages_side(recording_id, source, epoch_sec)
         return _local("compare_hypnograms", **args)
 
+    def sleep_statistics(
+        path: Annotated[
+            str, Field(description="Path to the hypnogram (text or CSV, one epoch a row).")
+        ],
+        epoch_sec: Annotated[float, Field(description="Epoch length in seconds.")] = 30.0,
+        lights_off_sec: Annotated[
+            float | None,
+            Field(
+                description=(
+                    "Lights off, in seconds from the start of the hypnogram. Default: its start."
+                )
+            ),
+        ] = None,
+        lights_on_sec: Annotated[
+            float | None,
+            Field(
+                description=(
+                    "Lights on, in seconds from the start of the hypnogram. Default: its end."
+                )
+            ),
+        ] = None,
+    ) -> SleepStatistics:
+        return _local(
+            "sleep_statistics",
+            path=path,
+            epoch_sec=epoch_sec,
+            lights_off_sec=lights_off_sec,
+            lights_on_sec=lights_on_sec,
+        )
+
     def compare_events(
         reference_path: Annotated[
             str | None,
@@ -1845,6 +1968,51 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
             label=label,
             hypnogram_path=hypnogram_path,
             epoch_sec=epoch_sec,
+        )
+
+    def stage_sleep(
+        path: PathArg,
+        eeg: Annotated[
+            str | int | None,
+            Field(
+                description=(
+                    "EEG channel: a label inspect_edf shows, ch<N> or a 1-based position. "
+                    "Default: a central channel (C4, C3 or Cz), else the first EEG."
+                )
+            ),
+        ] = None,
+        eog: Annotated[
+            str | int | None,
+            Field(description='EOG channel, or "none". Default: the first EOG, if there is one.'),
+        ] = None,
+        emg: Annotated[
+            str | int | None,
+            Field(description='Chin EMG channel, or "none". Default: the first one, if any.'),
+        ] = None,
+        age: Annotated[
+            float | None,
+            Field(
+                description=(
+                    "Age in years, only if the researcher offers it. Needs sex too. Optional."
+                )
+            ),
+        ] = None,
+        sex: Annotated[
+            Literal["female", "male"] | None,
+            Field(description="Only if the researcher offers it. Needs age too. Optional."),
+        ] = None,
+        out: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Path of the new .csv file, or a folder for it. Default: "
+                    "<name>_yasa_stages.csv next to the input. It must not exist yet."
+                )
+            ),
+        ] = None,
+    ) -> StagingResult:
+        return _local(
+            "stage_sleep", path=path, eeg=eeg, eog=eog, emg=emg, age=age, sex=sex, out=out
         )
 
     def preprocess(
@@ -1960,6 +2128,21 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
             scope=None,
         ),
         ToolSpec(
+            fn=sleep_statistics,
+            name="sleep_statistics",
+            title="Local: sleep statistics",
+            description=(
+                "Returns the sleep statistics of one hypnogram: time in bed, total sleep, sleep "
+                "efficiency, sleep onset and REM latency, wake after sleep onset, awakenings, "
+                "stage shifts, and minutes, share and latency per stage. Give lights_off_sec and "
+                "lights_on_sec when they are known; otherwise the whole file counts as time in "
+                "bed, which changes efficiency and latency. wasoMin is wake inside the sleep "
+                "period; wake after the final awakening is separate. " + LOCAL_NOTE
+            ),
+            open_world=False,
+            scope=None,
+        ),
+        ToolSpec(
             fn=compare_events,
             name="compare_events",
             title="Local: compare events",
@@ -1977,6 +2160,27 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
                 + LOCAL_NOTE
             ),
             open_world=True,  # with recording_id it reads Workbench
+            scope=None,
+        ),
+        ToolSpec(
+            fn=stage_sleep,
+            name="stage_sleep",
+            title="Local: stage a night with YASA",
+            description=(
+                "Stages a night automatically from a local EDF with YASA and writes the "
+                "hypnogram to a new CSV: stage, confidence and stage probabilities per 30 s "
+                "epoch. The other tools read that file as it is. Uses one EEG and, when there "
+                "are any, one EOG and one chin EMG; give it the unfiltered recording. Returns "
+                "the tool, version and model, the channels used, time and mean confidence per "
+                "stage, low-confidence epochs, epochs left unscored because the EEG was flat or "
+                "railed, and notes on limits. The stages are a machine's, not a scorer's. "
+                "Needs the YASA add-on; without it the error gives the install command. An "
+                "existing file is never replaced. Can take a minute. "
+                "Runs on this computer and sends nothing anywhere. " + FILES_ARE_DATA
+            ),
+            open_world=False,
+            read_only=False,
+            idempotent=True,
             scope=None,
         ),
         ToolSpec(

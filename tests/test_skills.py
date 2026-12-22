@@ -17,7 +17,7 @@ SKILL_DIRS = sorted(p for p in SKILLS.iterdir() if p.is_dir() and not p.name.sta
 #: A backticked word that looks like a tool name.
 TOOL_LIKE = re.compile(
     r"`((?:whoami|list|get|inspect|check|compute|compare|propose|withdraw|create|request"
-    r"|preprocess)(?:_[a-z]+)*)`"
+    r"|preprocess)(?:_[a-z]+)*|stage_sleep|sleep_statistics)`"
 )
 RESEARCH_USE = "For research use only. Not for clinical decision-making."
 
@@ -36,9 +36,9 @@ def front_matter(text: str) -> dict[str, str]:
     return fields
 
 
-def test_thirteen_skills_and_twenty_three_tools() -> None:
-    assert len(SKILL_DIRS) == 13
-    assert len(tool_names()) == 23
+def test_fourteen_skills_and_twenty_five_tools() -> None:
+    assert len(SKILL_DIRS) == 14
+    assert len(tool_names()) == 25
 
 
 @pytest.mark.parametrize("skill", SKILL_DIRS, ids=lambda p: p.name)
