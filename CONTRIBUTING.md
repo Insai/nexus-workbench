@@ -145,11 +145,12 @@ The version is written in five places: `pyproject.toml`,
    python scripts/bump_version.py --check v1.2.3
    ```
 
-4. Commit on `main` and push the commit.
-5. Tag and push the tag:
+4. Open a pull request with the change. `main` takes no direct pushes.
+5. Once it is merged, tag the merge commit and push the tag:
 
    ```sh
-   git tag v1.2.3
+   git fetch origin
+   git tag v1.2.3 <merge commit sha>
    git push origin v1.2.3
    ```
 
