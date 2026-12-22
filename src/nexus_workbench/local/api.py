@@ -684,7 +684,7 @@ def stage_sleep(
                 chosen[kind] = _select(edf.header, [channel])[0]
         if chosen["eeg"] is None:
             raise LocalToolError(
-                (f"{notes[0]} " if notes else "")
+                (f"{notes[0]} " if notes and notes[0].startswith("The EEG") else "")
                 + "No EEG channel could be picked by name. Call inspect_edf and pass eeg as a "
                 "label, ch<N> or a position."
             )

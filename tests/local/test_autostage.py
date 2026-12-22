@@ -141,6 +141,9 @@ def test_channels_can_be_named_or_left_out(
         (["M1", "M2", "F3", "F4"], 3),
         (["EEG-F3", "EEG-C4"], 2),
         (["EEG A1", "EEG O1"], 2),
+        (["M1-M2", "F3-M2"], 2),
+        (["EEG A1-A2", "A1-Ref", "EEG M1:Ref", "F4"], 4),
+        (["F3-M2", "A2-C4"], 2),
     ],
 )
 def test_the_default_eeg(
@@ -156,6 +159,9 @@ def test_the_default_eeg(
     [
         (["EMG L", "EMG R", "Chin1-Chin2"], 4),
         (["EMG PLML", "EMG Chin"], 3),
+        (["EMG1", "Chin1"], 3),
+        (["EMG 1"], 2),
+        (["EMG-1"], 2),
         (["EMG submental"], 2),
         (["EMG"], 2),
         (["EMG1-EMG2"], 2),
@@ -185,6 +191,19 @@ def test_a_slow_channel_is_left_out_and_said(fake: list[dict[str, Any]], tmp_pat
     assert any("EOG was left out: it is sampled at 50 Hz" in n for n in r["notes"])
 
 
+def test_a_slow_chin_gives_way_to_a_plain_emg(fake: list[dict[str, Any]], tmp_path: Path) -> None:
+    edf = edf_with(tmp_path / "n.edf", ["C3-M2", "EMG Chin", "EMG1"], rates=[100, 50, 100])
+    assert api.stage_sleep(edf)["channels"]["emg"]["index"] == 3
+
+
+def test_no_eeg_is_not_explained_by_another_channel(
+    fake: list[dict[str, Any]], tmp_path: Path
+) -> None:
+    edf = edf_with(tmp_path / "n.edf", ["E1-M2", "EMG arm"])
+    with pytest.raises(LocalToolError, match="^No EEG channel"):
+        api.stage_sleep(edf)
+
+
 def test_a_flat_default_channel_is_left_out_but_a_named_one_is_refused(
     fake: list[dict[str, Any]], tmp_path: Path
 ) -> None:
@@ -201,11 +220,11 @@ def test_a_flat_default_channel_is_left_out_but_a_named_one_is_refused(
 
 
 def test_an_eeg_bad_in_every_epoch_is_refused(fake: list[dict[str, Any]], tmp_path: Path) -> None:
-    """Flat for one half and at the rail for the other: neither word fits the whole channel."""
+    """Flat for one half and at the rails for the other: neither word fits the whole channel."""
     half = 100 * 60 * 3
-    data = np.concatenate([np.zeros(half), np.full(half, 500.0)])
+    data = np.concatenate([np.zeros(half), np.where(np.arange(half) % 1000 < 500, 500.0, -500.0)])
     edf = edf_with(tmp_path / "n.edf", ["C3-M2"], data=[data])
-    with pytest.raises(LocalToolError, match="cannot be staged from"):
+    with pytest.raises(LocalToolError, match="in every epoch"):
         api.stage_sleep(edf)
     assert not fake and not (tmp_path / "n_yasa_stages.csv").exists()
 
@@ -307,6 +326,21 @@ def test_a_missing_system_library_does_not_blame_the_recording(
     assert caught.value.code == "addon_required"
     assert caught.value.how_to_fix == ((command,) if command else ()) + (autostage.RESTART,)
     assert str(tmp_path) not in caught.value.message
+
+
+def test_another_lightgbm_failure_is_not_called_openmp(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def broken() -> None:
+        raise ImportError("No module named 'lightgbm.basic'")
+
+    monkeypatch.setattr(autostage.importlib.util, "find_spec", lambda name: object())
+    monkeypatch.setattr(autostage, "_import_lightgbm", broken)
+    with pytest.raises(LocalToolError) as caught:
+        api.stage_sleep(str(tmp_path / "n.edf"))
+    assert "OpenMP" not in caught.value.message
+    assert caught.value.how_to_fix == (autostage.REINSTALL, autostage.RESTART)
+    assert "uv tool install --reinstall" in autostage.REINSTALL
 
 
 def test_a_failed_write_leaves_nothing_behind(fake: list[dict[str, Any]], tmp_path: Path) -> None:

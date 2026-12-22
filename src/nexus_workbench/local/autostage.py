@@ -47,6 +47,7 @@ DEFAULT_SUFFIX = "_yasa_stages.csv"
 MAX_SAMPLES = 75_000_000
 
 INSTALL = INSTALL_YASA
+REINSTALL = INSTALL.replace("install", "install --reinstall", 1)
 RESTART = "Restart the agent session."
 MIN_PYTHON = (3, 11)
 
@@ -54,10 +55,14 @@ MIN_PYTHON = (3, 11)
 _YASA_STAGES = ("WAKE", "N1", "N2", "N3", "REM")
 _CENTRAL = ("C4", "C3", "CZ")
 _MASTOID = ("A1", "A2", "M1", "M2")
+_REFERENCE = ("", "REF", "LE", "AVG", "AV", "AR")
 #: Labels that say chin, then labels that say EMG and nothing about where. Any other EMG (a leg,
 #: an arm, a side) is never picked: the model would take it for a chin.
 _CHIN = re.compile(r"CHIN|SUBMENT|MENTALIS", re.IGNORECASE)
-_PLAIN_EMG = re.compile(r"^(EMG[\s_]*)?EMG\d?([-/]EMG\d?)?$", re.IGNORECASE)
+_PLAIN_EMG = re.compile(
+    r"^(EMG[\s_]+)?EMG([\s_-]?\d)?[+-]?(\s?[-/]\s?EMG([\s_-]?\d)?[+-]?)?$", re.IGNORECASE
+)
+_OPENMP = re.compile(r"lib(g|i)?omp", re.IGNORECASE)
 
 
 def need_yasa() -> None:
@@ -79,16 +84,25 @@ def need_yasa() -> None:
     # package does not bring. Without this check the failure would look like a bad recording.
     try:
         _import_lightgbm()
-    except (ImportError, OSError):
+    except (ImportError, OSError) as exc:
+        broken = (
+            "The YASA add-on is installed but cannot start: LightGBM, which it uses, did not load"
+        )
+        end = ", then restart the agent session. The recording is not the problem."
+        if not _OPENMP.search(str(exc)):
+            raise LocalToolError(
+                f"{broken}. Install the add-on again with `{REINSTALL}`{end}",
+                code="addon_required",
+                how_to_fix=(REINSTALL, RESTART),
+            ) from None
         fix = {
             "darwin": "brew install libomp",
             "linux": "sudo apt-get install libgomp1",
         }.get(sys.platform)
         raise LocalToolError(
-            "The YASA add-on is installed but cannot start: LightGBM, which it uses, did not "
-            "load. It usually lacks the OpenMP library. "
-            + (f"Install that with `{fix}`" if fix else "Install OpenMP for this system")
-            + ", then restart the agent session. The recording is not the problem.",
+            f"{broken}, because this computer lacks the OpenMP library. "
+            + (f"Install it with `{fix}`" if fix else "Install OpenMP for this system")
+            + end,
             code="addon_required",
             how_to_fix=(fix, RESTART) if fix else (RESTART,),
         ) from None
@@ -105,8 +119,13 @@ def _core(label: str) -> str:
 
 
 def _site(label: str) -> str:
-    """The recording site of a label: ``EEG C4-M1`` gives ``C4``."""
-    return re.split(r"[-:/|]", _core(label))[0].strip().upper()
+    """The recording site of a label: ``EEG C4-M1`` gives ``C4``, and so does ``M1-C4``.
+
+    A mastoid only when no scalp site is named: ``M1``, ``M1-M2``, ``A1-Ref``.
+    """
+    sites = [part.strip().upper() for part in re.split(r"[-:/|]", _core(label))]
+    scalp = [s for s in sites if s not in _MASTOID and s not in _REFERENCE]
+    return (scalp or sites)[0]
 
 
 def default_channel(edf: EdfFile, kind: str) -> tuple[int | None, str | None]:
@@ -122,7 +141,7 @@ def default_channel(edf: EdfFile, kind: str) -> tuple[int | None, str | None]:
         if guess_type(h.labels[i]) == kind and to_microvolts(h.units[i]) is not None
     ]
     if kind == "eeg":
-        typed = [i for i in typed if _core(h.labels[i]).upper() not in _MASTOID]
+        typed = [i for i in typed if _site(h.labels[i]) not in _MASTOID]
         typed.sort(key=lambda i: _rank(_site(h.labels[i]), _CENTRAL))
     elif kind == "emg":
         chin = [i for i in typed if _CHIN.search(h.labels[i])]
@@ -132,7 +151,7 @@ def default_channel(edf: EdfFile, kind: str) -> tuple[int | None, str | None]:
                 "The EMG was left out: no channel is labelled as a chin EMG. If one is, pass it "
                 "as emg."
             )
-        typed = chin or plain
+        typed = chin + plain
     fast = [i for i in typed if h.fs(i) > MIN_RATE_HZ]
     if typed and not fast:
         return None, (

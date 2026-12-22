@@ -248,7 +248,7 @@ client sets itself and the server never sends:
 | `login_failed` | Sign-in did not complete: the server refused it, the code was wrong too often, or the token could not be saved. |
 | `login_cancelled` | Sign-in was cancelled, or no token was given. |
 | `local_file` | A local file could not be used: a local tool refused it (missing, not an EDF, too short, EDF+D), the sample files already exist or could not be written, or the credentials file could not be changed. |
-| `addon_required` | A local tool needs an optional part of the package that is not installed. `howToFix` holds the install command. |
+| `addon_required` | A local tool needs an optional part of the package that is not installed, or that is installed but cannot start (for example, a system library is missing). `howToFix` holds the command to run. |
 | `local_unexpected` | An unexpected error while reading a local file. `NEXUS_DEBUG=1` prints the traceback. |
 
 HTTP 404 with no JSON `error` body maps to `early_access_required`.

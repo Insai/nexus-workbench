@@ -470,12 +470,29 @@ YASA also needs the OpenMP library, which its packages do not bring. On a Mac wi
 tool answers `addon_required` with `brew install libomp`; on Debian or Ubuntu, with `sudo
 apt-get install libgomp1`.
 
-**How well it agrees with people.** On eight nights of the public Sleep-EDF set (the first night
-of subjects 0 to 7, from 30 minutes before sleep to 30 minutes after), with the default channels,
-kappa against the human scoring was 0.67 to 0.83 (mean 0.77). N1 was the weakest stage (mean F1
-0.45). Total sleep time came out about 20 minutes shorter on average. Those nights have a frontal
-EEG (Fpz-Cz), not the central one YASA learned from, and healthy adults only. Compare it with a
-scorer on your own recordings before you rely on it.
+**How well it agrees with people.** Measured with nexus-workbench 0.4.0 and YASA 0.8.1 on eight
+nights of the public [Sleep-EDF](https://physionet.org/content/sleep-edfx/1.0.0/) set, the first
+night of subjects 0 to 7:
+
+| Against the human scoring | Mean | Lowest | Highest |
+|---|---|---|---|
+| Kappa | 0.77 | 0.67 | 0.83 |
+| F1, W | 0.86 | 0.79 | 0.96 |
+| F1, N1 | 0.45 | 0.30 | 0.62 |
+| F1, N2 | 0.87 | 0.83 | 0.91 |
+| F1, N3 | 0.78 | 0.53 | 0.90 |
+| F1, R | 0.90 | 0.70 | 0.95 |
+| Total sleep time, difference in minutes | -20 | -34 | 1 |
+
+- `stage_sleep` ran with its defaults, which picked Fpz-Cz and the horizontal EOG. No EMG was
+  used: these files hold it at 1 Hz. YASA learned from central EEG, and this one is frontal.
+- Each night ran from 30 minutes before sleep to 30 minutes after it. The human stages 3 and 4
+  count as N3. `compare_hypnograms` gave the kappa and F1.
+- N1 is weak throughout, N3 varies between nights, and total sleep time tends to come out short.
+- These are healthy adults. Compare it with a scorer on your own recordings before you rely on
+  it.
+- To repeat it, download the `SC40?1E0-PSG.edf` files of those subjects and their hypnograms,
+  then run `uv run --extra yasa python scripts/staging_accuracy.py <folder>` in a checkout.
 
 Arguments:
 

@@ -15,7 +15,10 @@ All notable changes to this package are listed here. The format follows
   is an optional add-on: `uv tool install --python 3.12 "nexus-workbench[yasa]@latest"`. Epochs
   with no usable EEG are left unscored.
 - The `sleep-staging` skill, for both.
-- The error code `addon_required`, with the install command in `howToFix`.
+- The error code `addon_required`, when an optional part is not installed or cannot start, with
+  the command to run in `howToFix`.
+- `scripts/staging_accuracy.py` measures `stage_sleep` against the human scoring of public
+  Sleep-EDF nights. The results are in `docs/tools.md`.
 
 ## [0.3.0] - 2026-12-22
 
