@@ -1,0 +1,65 @@
+name: PHI / secret / binary guard
+
+# This repository is public, so a pushed branch is public at once. This job and
+# .hooks/pre-commit run the same script, .hooks/phi-guard.sh, which is a vendored
+# copy pinned by .hooks/phi-guard.pin. Never edit the copy: fix the source, then
+# vendor it again. This repository exempts nothing (.hooks/phi-guard.conf).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited] # edited: the base branch can change
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # One changed byte in .hooks/phi-guard.sh (or its pin) turns this red.
+      - name: Guard sync check (vendored copy = pin)
+        run: bash .hooks/phi-guard.sh --check-sync
+      - name: Self-test (planted findings must fail)
+        run: bash .github/scripts/test-scans.sh guard
+      - name: Scan the change
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          if [ -z "$BASE" ] || [ -z "$HEAD" ]; then
+            echo "::error::phi-guard: no base or head sha for this event; refusing to pass without scanning"
+            exit 1
+          fi
+          bash .github/scripts/scan-guard.sh "$BASE" "$HEAD"
+      # The diff scan cannot see what is already committed. These hold for the
+      # whole tree.
+      - name: Whole-tree invariants
+        run: |
+          set -euo pipefail
+          fail=0
+          # grep-like commands exit 1 for "nothing found" and above 1 for an error.
+          found() { local rc=0; "$@" || rc=$?; [ "$rc" -le 1 ] || { echo "::error::$1 failed ($rc)" >&2; exit 1; }; }
+          viol=$(git ls-files | found git check-ignore --no-index --stdin)
+          if [ -n "$viol" ]; then
+            echo "::error::tracked files violate .gitignore:"; echo "$viol"; fail=1
+          fi
+          bin=$(git ls-files | found grep -iE '\.(edf|bdf|rec|pt|pth|ckpt|onnx|joblib|pkl|npz|npy|h5|hdf5|fif)$')
+          if [ -n "$bin" ]; then
+            echo "::error::signal or model binaries are tracked (this public repo keeps none):"; echo "$bin"; fail=1
+          fi
+          PAT='(^|[^A-Za-z])uid["'"'"' =:/-]{1,3}[A-Za-z0-9]{28}([^A-Za-z0-9]|$)'
+          # -a: also search files that .gitattributes marks as binary.
+          uid=$(found git grep -alE "$PAT")
+          if [ -n "$uid" ]; then
+            echo "::error::uid-context token in a tracked file (use a placeholder):"; echo "$uid"; fail=1
+          fi
+          [ "$fail" = "0" ] || exit 1
+          echo "whole tree: no ignore violations, no signal/model binaries, no uid-context tokens."

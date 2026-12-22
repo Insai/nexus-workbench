@@ -1,0 +1,20 @@
+# gitleaks config for nexus-workbench.
+#
+# Read by .github/workflows/secret-scan.yml from the change's BASE. The full default
+# ruleset stays on; only VERIFIED false positives are allowlisted, each by the exact
+# literal, so a real secret on the same line shape is still caught. Never broaden an
+# entry to silence a real finding: rotate the secret, then remove it.
+
+title = "nexus-workbench secret scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Verified non-secrets"
+regexTarget = "secret"
+regexes = [
+  # The synthetic person key in the list_nights example (docs/tools.md) and its
+  # test (tests/test_v11_api.py). It is a made-up placeholder, not a key.
+  '''^pk_0123456789abcdef$''',
+]
