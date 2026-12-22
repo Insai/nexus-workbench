@@ -43,6 +43,8 @@ All notable changes to this package are listed here. The format follows
 
 ### Fixed
 
+- The plugin installs the skills of the latest release, not of `main`, so they match the
+  server it starts from PyPI.
 - The update command. `setup` installs an exact version, which `uv tool upgrade` never moves
   past, so the documented command said "Nothing to upgrade". It is now
   `uv tool install nexus-workbench@latest`, then `nexus-workbench setup --no-login`.

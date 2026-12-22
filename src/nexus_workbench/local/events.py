@@ -303,7 +303,7 @@ def timing(
         "onsetOffsetP95Sec": float(np.percentile(offset, 95)),
         "durationDifferenceMedianSec": float(np.median(longer)),
         "overlapMedian": float(np.median(iou)) if iou.size else None,
-        "overlapAtLeastHalfShare": float(np.mean(iou >= 0.5)) if iou.size else None,
+        "overlapAtLeastHalfShare": float(np.mean(iou >= 0.5 - 1e-9)) if iou.size else None,
     }
 
 
@@ -319,14 +319,18 @@ def by_stage(
 
     An event belongs to the stage of the epoch holding its midpoint. A matched pair counts in
     its reference event's stage, so each stage's counts add up to the whole night's. Events in
-    unscored epochs or past the hypnogram's end count under ``unscored``.
+    unscored epochs or past the hypnogram's end count under ``unscored``; those past its end
+    are left out of the hourly rate, because their time is not in ``minutes``.
     """
     stages = np.asarray(stages, dtype=int)
     minutes = [float((stages == k).sum()) * epoch_sec / 60 for k in range(len(names))]
     minutes.append(float((stages < 0).sum()) * epoch_sec / 60)
 
+    def epoch(e: Event) -> int:
+        return int((e.onset_sec + e.end_sec) / 2 // epoch_sec)
+
     def stage(e: Event) -> int:
-        k = int((e.onset_sec + e.end_sec) / 2 // epoch_sec)
+        k = epoch(e)
         return int(stages[k]) if 0 <= k < stages.size and stages[k] >= 0 else len(names)
 
     counts = np.zeros((len(names) + 1, 3), dtype=int)  # matched, missed, extra
@@ -336,9 +340,11 @@ def by_stage(
         counts[stage(truth[j]), 1] += 1
     for i in match.extra:
         counts[stage(pred[i]), 2] += 1
+    beyond = sum(1 for i in match.extra if not 0 <= epoch(pred[i]) < stages.size)
     out: dict[str, dict[str, float | int | None]] = {}
     for k, name in enumerate((*names, "unscored")):
         tp, fn, fp = (int(v) for v in counts[k])
+        timed = fp - beyond if name == "unscored" else fp
         out[name] = {
             "minutes": minutes[k],
             "matched": tp,
@@ -347,7 +353,7 @@ def by_stage(
             "precision": tp / (tp + fp) if tp + fp else None,
             "recall": tp / (tp + fn) if tp + fn else None,
             "f1": 2 * tp / (2 * tp + fn + fp) if tp + fn + fp else None,
-            "falsePositivesPerHour": fp / (minutes[k] / 60) if minutes[k] else None,
+            "falsePositivesPerHour": timed / (minutes[k] / 60) if minutes[k] else None,
         }
     return out
 

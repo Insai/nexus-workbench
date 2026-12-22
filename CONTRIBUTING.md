@@ -156,7 +156,9 @@ The version is written in five places: `pyproject.toml`,
 6. Approve the `pypi` deployment in the Actions run, if the environment asks for it.
 7. After the release, set the next development version, like
    `python scripts/bump_version.py 1.2.4.dev0`, and add a new unreleased section to the
-   changelog.
+   changelog. In the same commit, set `ref` in `.claude-plugin/marketplace.json` to the new
+   tag. Plugin users get the skills of that tag, and their server comes from PyPI, so moving
+   it before the release would give them skills for tools they do not have yet.
 
 The release stops before publishing if any of the versions differs from the tag,
 if a version contains `dev`, or if the changelog section is missing or still says

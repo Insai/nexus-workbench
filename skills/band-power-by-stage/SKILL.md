@@ -82,6 +82,10 @@ numbers made the same way.
 
 ## Reporting rules
 
+- If the result has no `epochs`, the installed nexus-workbench is older than 0.3.0 and ignored
+  `same_epochs` without saying so. Do not compare channels. Say so, and give the update:
+  `uv tool install nexus-workbench@latest`, or for the plugin
+  `uvx nexus-workbench@latest --version`, then restart the agent session.
 - Report per stage, per channel, with `epochs` next to every number. A stage mean over a
   handful of epochs is not stable; say so. Ask the researcher what minimum count they
   accept before you report a stage.

@@ -21,8 +21,11 @@ MIN_ALIGNMENT_EPOCHS = 240
 #: Kappa a shift must gain over no shift before the files are called shifted.
 SHIFT_KAPPA_GAIN = 0.05
 #: Kappa the best shift must reach. Two unrelated nights also gain a little from the best of 40
-#: shifts, but stay far below this.
+#: shifts, but seldom reach this when the files cover the night only.
 SHIFT_MIN_KAPPA = 0.4
+#: Stage changes each file needs. With one or two, a scorer who moved a single boundary looks
+#: the same as a shifted file.
+SHIFT_MIN_STAGE_CHANGES = 5
 
 
 def confusion_matrix(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -142,6 +145,8 @@ def alignment(a: np.ndarray, b: np.ndarray) -> dict[str, Any]:
                 best, best_kappa = shift, k
     out["bestShiftEpochs"] = best
     out["kappaAtBestShift"] = best_kappa
+    if min(stage_changes(a), stage_changes(b)) < SHIFT_MIN_STAGE_CHANGES:
+        return out
     out["likelyShifted"] = (
         best != 0 and best_kappa >= SHIFT_MIN_KAPPA and best_kappa - here >= SHIFT_KAPPA_GAIN
     )

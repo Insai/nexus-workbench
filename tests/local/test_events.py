@@ -314,3 +314,18 @@ def test_event_hypnogram_must_fit_the_recording(tmp_path: Path) -> None:
     with pytest.raises(api.LocalToolError, match="about 120"):
         api.compare_events(str(ev), str(ev), hypnogram_path=str(hyp), recording_hours=1)
     assert "byStage" not in api.compare_events(str(ev), str(ev))
+
+
+def test_hourly_rate_leaves_out_events_past_the_hypnogram() -> None:
+    """Their time is not in the minutes, so counting them would inflate the rate."""
+    cand = as_events([(95, 1), (125, 1), (130, 1)])  # one in an unscored epoch, two past the end
+    mr = match_events(cand, [])
+    r = by_stage(cand, [], mr, np.array([0, 2, 2, -1]), 30.0, ("W", "N1", "N2", "N3", "R"))
+    assert r["unscored"]["extra"] == 3 and r["unscored"]["minutes"] == 0.5
+    assert r["unscored"]["falsePositivesPerHour"] == pytest.approx(120.0)  # 1 in half a minute
+
+
+def test_exactly_half_overlap_counts_as_half() -> None:
+    ref, cand = as_events([(0.1, 0.3)]), as_events([(0.2, 0.3)])  # 0.2 shared of 0.4
+    r = timing(cand, ref, [(0, 0)])
+    assert r is not None and r["overlapAtLeastHalfShare"] == 1.0

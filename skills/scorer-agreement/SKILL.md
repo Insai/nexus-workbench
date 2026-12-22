@@ -100,6 +100,9 @@ by design. Do not try to infer it. Your own scoring (`source` `mine`) is never w
 
 ## Reporting rules
 
+- If the result has no `alignment`, the installed nexus-workbench is older than 0.3.0. Say that
+  a shift was not checked, and give the update: `uv tool install nexus-workbench@latest`, or
+  for the plugin `uvx nexus-workbench@latest --version`, then restart the agent session.
 - Lead with kappa, then agreement. Raw agreement alone overstates agreement on nights
   dominated by one stage.
 - Give per-stage F1 with `epochsA` and `epochsB`. F1 on a stage with few epochs (often N1,

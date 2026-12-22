@@ -85,6 +85,7 @@ def loaded_skill(folder: Path, prompt: str, model: str | None) -> tuple[str | No
     timer = threading.Timer(TIMEOUT_SECONDS, process.kill)
     timer.start()
     finished = False
+    asked: dict[str, str] = {}  # tool call id -> the skill it asked for
     try:
         assert process.stdout is not None
         for line in process.stdout:
@@ -96,11 +97,18 @@ def loaded_skill(folder: Path, prompt: str, model: str | None) -> tuple[str | No
                 finished = True
                 if event.get("is_error") and event.get("subtype") != "error_max_turns":
                     return None, str(event.get("result") or event.get("subtype"))[:120]
-            if event.get("type") != "assistant":
+            if event.get("type") not in ("assistant", "user"):
                 continue
-            for block in event["message"]["content"]:
+            content = event["message"]["content"]
+            for block in content if isinstance(content, list) else []:
                 if block.get("type") == "tool_use" and block.get("name") == "Skill":
-                    return str(block["input"].get("skill")), None
+                    asked[block["id"]] = str(block["input"].get("skill"))
+                # Asking for a skill is not loading it: wait for the answer to the call.
+                if block.get("type") == "tool_result" and block.get("tool_use_id") in asked:
+                    name = asked[block["tool_use_id"]]
+                    if block.get("is_error"):
+                        return None, f"{name} was asked for but did not load"
+                    return name, None
     finally:
         timer.cancel()
         process.kill()

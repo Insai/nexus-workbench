@@ -379,11 +379,14 @@ Output:
 - `alignment` compares kappa as given with kappa when `b` is moved by 1 to 20 whole epochs
   either way. A positive `bestShiftEpochs` means `b` runs late: its epoch `i + shift` fits
   epoch `i` of `a`. `likelyShifted` is `true` when the best shift reaches kappa 0.4 and
-  gains at least 0.05. Two different nights gain a little from the best of 40 shifts too, but
-  stay well below 0.4. A best shift of 20 or -20 is the edge of the search, so the true shift
+  gains at least 0.05. Two different nights gain a little from the best of 40 shifts too, and
+  seldom reach 0.4 when the files cover the night only. Files with many hours of wake around
+  the night can reach it by chance, so trim them first. A best shift of 20 or -20 is the edge of the search, so the true shift
   may be larger. The values are `null` when a shift would leave fewer than 240 compared epochs
-  or kappa is undefined. Nothing is moved: every other number is for the files as given.
-- `stageChanges` counts changes between neighbouring scored epochs.
+  or kappa is undefined. `likelyShifted` alone is also `null` when either file has fewer than 5
+  stage changes. Nothing is moved: every other number is for the files as given.
+- `stageChanges` counts changes between neighbouring epochs scored in that file, whether or not
+  the other file scored them.
 - `disagreements.atStageChange` counts the epochs that differ right before or after a stage
   change in `a`. Compare its share with `allEpochsAtStageChangeShare`, the same share over
   every compared epoch: disagreement gathers at transitions only when the first is clearly
@@ -477,7 +480,8 @@ Output:
 - `byStage` is present only with a hypnogram (two of its six rows are shown above). The events
   are matched once over the whole night, then split: an event belongs to the stage of the epoch
   holding its midpoint, and a matched pair to its reference event's stage. So the rows add up
-  to the whole night. `unscored` holds events in unscored epochs or past the hypnogram's end.
+  to the whole night. `unscored` holds events in unscored epochs or past the hypnogram's end. The hourly rate
+  leaves out those past the end, because `minutes` does not cover them.
 - Precision is `null` with no candidate events, recall `null` with no reference events, F1
   `null` when both are empty.
 

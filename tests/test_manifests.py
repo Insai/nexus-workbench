@@ -131,3 +131,13 @@ def test_insai_package_is_consistent() -> None:
     assert re.search(r'__version__ = "([^"]+)"', init).group(1) == version
     assert re.search(r'^dependencies = \["nexus-workbench[^"]*"\]', pyproject, re.M)
     assert 'insai = "nexus_workbench.cli:main"' in pyproject
+
+
+def test_marketplace_serves_a_released_version() -> None:
+    """The plugin's server comes from PyPI, so its skills must not come from ``main``."""
+    path = ROOT / ".claude-plugin" / "marketplace.json"
+    (plugin,) = json.loads(path.read_text(encoding="utf-8"))["plugins"]
+    ref = plugin["source"]["ref"]
+    assert ref.startswith("v") and "dev" not in ref
+    heading = bump_version.changelog_heading(ref[1:], ROOT)
+    assert heading is not None and "unreleased" not in heading.lower()

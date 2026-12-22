@@ -114,3 +114,17 @@ def test_skill_answers_briefly_by_default(skill: Path) -> None:
     assert "Give the short answer by default" in short
     assert "Caveat:" in short and "Next:" in short
     assert "```" in full
+
+
+@pytest.mark.parametrize(
+    ("skill", "key"),
+    [
+        ("band-power-by-stage", "epochs"),
+        ("event-detector-eval", "timing"),
+        ("scorer-agreement", "alignment"),
+    ],
+)
+def test_skill_notices_a_server_that_ignores_the_new_arguments(skill: str, key: str) -> None:
+    """0.2.2 ignores arguments it does not know, without an error."""
+    text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
+    assert f"If the result has no `{key}`, the installed nexus-workbench is older than" in text

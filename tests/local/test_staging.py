@@ -153,3 +153,10 @@ def test_alignment_still_finds_a_shift_between_scorers_who_agree_moderately() ->
     b[10:] = noisy[:-10]
     r = st.alignment(a, b)
     assert r["bestShiftEpochs"] == 10 and r["likelyShifted"] is True
+
+
+def test_one_moved_boundary_is_not_called_a_shift() -> None:
+    a = np.array([W] * 150 + [N2] * 150)
+    b = np.array([W] * 165 + [N2] * 135)
+    r = st.alignment(a, b)
+    assert r["bestShiftEpochs"] == 15 and r["likelyShifted"] is None

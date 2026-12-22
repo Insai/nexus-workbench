@@ -115,8 +115,14 @@ unless the researcher says so.
 - Give counts (`matched`, `missed`, `extra`) before rates.
 - Give precision and recall, not only F1. A detector can buy recall with false positives.
 - Give `falsePositivesPerHour`; it is what a reader can picture.
-- Use `timing` and `byStage` to say where the detector goes wrong. A steady offset is a
-  timing convention to fix, not a missed event. Do not write a script for either.
+- Use `timing` and `byStage` to say where the detector goes wrong. A steady
+  offset has several possible causes: the detector's own delay, filter delay, a different idea
+  of where an event starts, or clocks that differ. The numbers cannot tell which, so report the
+  offset and ask; do not shift the events. Do not write a script for either.
+- If the result has no `timing`, the installed nexus-workbench is older than 0.3.0 and ignored
+  `hypnogram_path` without saying so. Do not report stages or timing. Say so, and give the update:
+  `uv tool install nexus-workbench@latest`, or for the plugin
+  `uvx nexus-workbench@latest --version`, then restart the agent session.
 - State the matching rule and thresholds in one line.
 - One night is one result. For several nights or people, report per night and a summary
   per person (stats-rails skill), not events pooled across nights.
@@ -142,7 +148,7 @@ Give the short answer by default: the result, the one caveat that matters most, 
 step. The reporting rules are for the numbers you do give, not a list of things to include.
 
 ```
-F1 <f1> (precision <precision>, recall <recall>): <matched> matched, <missed> missed, <extra> extra; chance gives <f1P95> at most in 95 % of shifts.
+F1 <f1> (precision <precision>, recall <recall>): <matched> matched, <missed> missed, <extra> extra; 95 % of random shifts give <f1P95> or less. (When `f1P95` is `null`: chance level not computed.)
 <Where it goes wrong, in one sentence: late or early, or one stage with most extras.>
 Caveat: <the one that matters>.
 Next: <one step>.
