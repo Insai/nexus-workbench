@@ -1,0 +1,25 @@
+#!/bin/bash
+# nexus-workbench pre-commit guard: PHI / secret / binary (shared guard INS-4713, vendored here by INS-5166).
+#
+# The guard is the SHARED one (INS-4713): .hooks/phi-guard.sh is a vendored, byte-identical copy
+# of biomarker-portal's scripts/phi-guard/phi-guard.sh, pinned by .hooks/phi-guard.pin. CI
+# (.github/workflows/phi-guard.yml) runs the same script on the PR diff, so the hook and CI cannot
+# drift apart. Anything nexus-workbench keeps by design would be DATA in .hooks/phi-guard.conf, never an edit to the guard.
+#
+# First prove the copy is the pinned one (a hand-edited guard is refused), then scan the staged
+# change. Exit 1 is a finding, 2 a guard that could not scan; both block.
+# Never bypass (AGENTS.md): if it blocks you, the file is the problem. A genuine false positive is
+# fixed in the canonical guard in biomarker-portal and vendored again, never here.
+
+root="$(git rev-parse --show-toplevel)" || exit 1
+# Git hooks are shared by every worktree of a clone, so this hook also runs in a worktree whose
+# branch predates the shared guard. Refuse with a reason, not a bare "No such file".
+if [ ! -f "$root/.hooks/phi-guard.sh" ]; then
+    echo "🚫 pre-commit: this branch has no .hooks/phi-guard.sh (it predates INS-5166)." >&2
+    echo "   Rebase onto origin/main, then commit. The guard fails closed: nothing was scanned." >&2
+    exit 1
+fi
+bash "$root/.hooks/phi-guard.sh" --check-sync >/dev/null || exit 1
+bash "$root/.hooks/phi-guard.sh" --staged || exit 1
+
+exit 0

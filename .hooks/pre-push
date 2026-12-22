@@ -1,0 +1,26 @@
+#!/bin/bash
+# Pre-push hook: refuse a push whose DESTINATION is main. Never bypass it: open a pull request.
+#
+# git hands this hook one line per ref on stdin: `<local ref> <local sha> <remote ref> <remote sha>`.
+# The remote ref is the destination, so that is what is tested, not the branch you are standing on.
+
+set -uo pipefail
+
+protected="refs/heads/main"
+blocked=""
+
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+    [ -z "${remote_ref:-}" ] && continue
+    if [ "$remote_ref" = "$protected" ]; then
+        blocked="$remote_ref"
+    fi
+done
+
+if [ -n "$blocked" ]; then
+    echo ""
+    echo "  This push targets ${blocked#refs/heads/}, a protected branch. Open a pull request instead."
+    echo ""
+    exit 1
+fi
+
+exit 0
