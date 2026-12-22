@@ -252,7 +252,7 @@ def test_server_value_the_model_rejects_blames_the_version(api: FakeAPI) -> None
         text = text_of(result)
         assert text == mcp_server.SERVER_NOT_UNDERSTOOD
         assert "an answer this version does not understand" in text  # as the skill says
-        assert "uv tool upgrade nexus-workbench" in text
+        assert "uv tool install nexus-workbench@latest" in text
         assert "input schema" not in text
         assert "false" not in text.lower() and "recordings" not in text
 

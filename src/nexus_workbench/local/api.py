@@ -20,7 +20,7 @@ from . import quality as q
 from . import staging
 from .edf import EdfFile, Header
 from .errors import LocalToolError
-from .events import Event, MatchTooLong, score_events, shuffled_null
+from .events import Event, MatchTooLong, by_stage, score_events, shuffled_null, timing
 from .formats import parse_events, parse_hypnogram, read_hypnogram
 from .labels import guess_type, safe_label, safe_unit, to_microvolts
 from .report import content_id, display_name, json_safe, pct, read_text_file, rnd, sig
@@ -384,9 +384,16 @@ def compute_band_power(
     hypnogram_path: str | None = None,
     epoch_sec: float = 30.0,
     bands: dict[str, list[float]] | list[dict[str, Any]] | None = None,
+    same_epochs: bool = False,
 ) -> dict[str, Any]:
     """Mean absolute and relative band power per channel over artifact-free (``ok``) epochs,
-    and per sleep stage when a hypnogram is given."""
+    and per sleep stage when a hypnogram is given.
+
+    With ``same_epochs``, only epochs ``ok`` on every channel used count, so channels rest on
+    the same epochs and can be compared.
+    """
+    if not isinstance(same_epochs, bool):
+        raise LocalToolError("same_epochs must be true or false.")
     ep = _epoch_sec(epoch_sec)
     band_list = bp.parse_bands(bands)
     edf = _open_edf(path)
@@ -425,12 +432,18 @@ def compute_band_power(
     overall = {i: bp.BandAccumulator(nb) for i in volt}
     # One accumulator per stage code (0=W ... 4=R) per channel.
     per_stage = {i: [bp.BandAccumulator(nb) for _ in staging.STAGES] for i in volt}
+    n_shared = 0
+    n_ok = dict.fromkeys(volt, 0)
     with edf:
         ranges = _minmax(edf, volt, ep)
         for e0, e1, blocks in edf.iter_epoch_blocks(volt, ep):
-            for i, d in blocks.items():
-                ev, x = _evidence(h, i, d, *ranges[i])
-                ok = ev.classes == q.OK
+            found = {i: _evidence(h, i, d, *ranges[i]) for i, d in blocks.items()}
+            shared = np.logical_and.reduce([ev.classes == q.OK for ev, _ in found.values()])
+            n_shared += int(shared.sum())
+            for i, (ev, x) in found.items():
+                own = ev.classes == q.OK
+                n_ok[i] += int(own.sum())
+                ok = shared if same_epochs else own
                 if not ok.any():
                     continue
                 absolute, total = bp.epoch_band_powers(x[ok], h.fs(i), band_list)
@@ -441,6 +454,14 @@ def compute_band_power(
                         m = st == code
                         if m.any():
                             per_stage[i][code].add(absolute[m], total[m])
+
+    if same_epochs and n_shared == 0 and any(n_ok.values()):
+        worst = min(volt, key=lambda i: n_ok[i])
+        raise LocalToolError(
+            "No epoch is ok on every chosen channel, so same_epochs leaves nothing to average. "
+            f"{safe_label(h.labels[worst], worst + 1)} has the fewest ok epochs "
+            f"({n_ok[worst]} of {n}). Leave it out with channels, or leave same_epochs out."
+        )
 
     def pack(acc: bp.BandAccumulator) -> dict[str, Any]:
         return {
@@ -484,6 +505,11 @@ def compute_band_power(
                 "relative": "band power over power from the lowest to the highest band edge",
                 "average": "mean over epochs classed ok by check_signal_quality",
             },
+            "epochs": {
+                "rule": "ok on every channel" if same_epochs else "ok on each channel",
+                "okOnEveryChannel": n_shared,
+                "sameOnEveryChannel": same_epochs or all(k == n_shared for k in n_ok.values()),
+            },
             "channelsChosen": chosen,
             "channels": rows,
             "skipped": skipped[:MAX_SKIPPED],
@@ -515,6 +541,7 @@ def compare_hypnograms(
             "night; trim or pad one with ? for unscored epochs."
         )
     res = staging.compare(a, b)
+    aligned = staging.alignment(a, b)
     per = {
         name: {
             "precision": rnd(v["precision"]),
@@ -551,6 +578,15 @@ def compare_hypnograms(
                 "labels": list(staging.STAGES),
                 "matrix": res["confusion"],
             },
+            "alignment": {
+                **aligned,
+                "kappaAtBestShift": rnd(aligned["kappaAtBestShift"]),
+            },
+            "stageChanges": {"a": staging.stage_changes(a), "b": staging.stage_changes(b)},
+            "disagreements": {
+                k: rnd(v) if k.endswith("Share") else v
+                for k, v in staging.disagreements(a, b).items()
+            },
             "stageMinutes": {"a": minutes(a), "b": minutes(b)},
             "firstColumn": {"a": first_a, "b": first_b},
         }
@@ -573,6 +609,31 @@ def _nonneg(v: object, name: str, upper: float | None = None) -> float:
     return x
 
 
+def _event_hypnogram(
+    path: str, epoch_sec: float, hours: float | None, events: list[Event]
+) -> tuple[np.ndarray, str]:
+    """The hypnogram that splits events by stage, checked against the recording's length when
+    it is known and against the events themselves when it is not."""
+    text, fid = read_text_file(path, "hypnogram")
+    hyp = parse_hypnogram(text, display_name(path))
+    if hours is not None:
+        want = hours * 3600.0 / epoch_sec
+        if abs(len(hyp) - want) > HYPNOGRAM_SLACK_EPOCHS:
+            raise LocalToolError(
+                f"The hypnogram has {len(hyp)} epochs of {epoch_sec:g} s, but a recording of "
+                f"{hours:g} h has about {want:.0f}. Check epoch_sec, recording_hours and that "
+                "the files belong together."
+            )
+    end = (len(hyp) + HYPNOGRAM_SLACK_EPOCHS) * epoch_sec
+    late = sum(1 for e in events if e.onset_sec >= end)
+    if late:
+        raise LocalToolError(
+            f"{late} event(s) start after the end of the hypnogram ({len(hyp)} epochs of "
+            f"{epoch_sec:g} s). Check epoch_sec and that the files cover the same recording."
+        )
+    return hyp, fid
+
+
 def compare_events(
     reference_path: str | Supplied,
     candidate_path: str | Supplied,
@@ -582,11 +643,15 @@ def compare_events(
     seed: int = 0,
     tolerance_sec: float = 0.0,
     label: str | None = None,
+    hypnogram_path: str | None = None,
+    epoch_sec: float = 30.0,
 ) -> dict[str, Any]:
-    """Match candidate events to reference events one to one and score the agreement.
+    """Match candidate events to reference events one to one and score the agreement, and per
+    sleep stage when a hypnogram is given.
 
     Either side may be a :class:`Supplied` text instead of a path.
     """
+    ep = _epoch_sec(epoch_sec)
     mo = _nonneg(min_overlap, "min_overlap (seconds)", 3600)
     tol = _nonneg(tolerance_sec, "tolerance_sec", 3600)
     hours = None
@@ -623,6 +688,16 @@ def compare_events(
                 f"{late} event(s) start at or after the end of a {hours:g} h recording. Check "
                 "recording_hours and that onsets are in seconds from the start."
             )
+    hyp: np.ndarray | None = None
+    hyp_info: dict[str, Any] | None = None
+    if hypnogram_path is not None:
+        hyp, hyp_id = _event_hypnogram(hypnogram_path, ep, hours, ref + cand)
+        hyp_info = {
+            "fileId": hyp_id,
+            "epochSec": ep,
+            "epochs": len(hyp),
+            "unscored": int((hyp < 0).sum()),
+        }
     kw: dict[str, object] = {"tolerance_sec": tol, "min_overlap_sec": mo}
     try:
         s = score_events(cand, ref, hours, max_work=MAX_MATCH_WORK, **kw)
@@ -643,6 +718,16 @@ def compare_events(
         tolerance_sec=tol,
         min_overlap_sec=mo,
     )
+    times = timing(cand, ref, s.match.pairs)
+    stages = None
+    if hyp is not None:
+        stages = {
+            name: {
+                k: v if isinstance(v, int) else rnd(v, 3 if k == "falsePositivesPerHour" else 4)
+                for k, v in row.items()
+            }
+            for name, row in by_stage(cand, ref, s.match, hyp, ep, staging.STAGES).items()
+        }
     reduced = bool(cand and ref) and int(null["nShuffles"] or 0) < shuffles
     return json_safe(
         {
@@ -665,6 +750,9 @@ def compare_events(
                 "minOverlapSec": mo,
                 "toleranceSec": tol,
             },
+            "timing": None if times is None else {k: rnd(v) for k, v in times.items()},
+            "hypnogram": hyp_info,
+            **({"byStage": stages} if stages is not None else {}),
             "shuffledNull": {
                 "method": "circular shift of all candidate onsets by one random offset",
                 "seed": int(seed),

@@ -414,7 +414,9 @@ def cmd_sample(args: argparse.Namespace) -> int:
         )
         return FAILURE
     print(f"Wrote a synthetic {args.hours:g} h night (seed {args.seed}) to {args.out}:")
-    for key in ("edf", "hypnogram", "hypnogramScorer2", "eventsReference", "eventsCandidate"):
+    for key in (
+        "readme", "edf", "hypnogram", "hypnogramScorer2", "eventsReference", "eventsCandidate"
+    ):  # fmt: skip
         print(f"  {night[key]}")
     print(f"Try: nexus-workbench qc {shlex.quote(night['edf'])}")
     return OK
@@ -569,9 +571,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             print(
                 f"{label}: {exe}; MCP server `nexus` not registered. Run `nexus-workbench setup`."
             )
+        for line in setup_cmd.skills_report(agent):
+            print(f"{label}: {line}")
     notice = update_check.check()
     if notice:
-        print(f"Update: {notice} Run `{update_check.UPGRADE}`, then restart your agent.")
+        print(
+            f"Update: {notice} Run `{update_check.UPGRADE}` and "
+            "`nexus-workbench setup --no-login`, then restart your agent."
+        )
     if not ok:
         _err("Some checks failed. See above.")  # after the report, even when piped
     return OK if ok else FAILURE

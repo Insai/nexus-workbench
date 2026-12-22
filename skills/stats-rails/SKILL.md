@@ -86,6 +86,17 @@ Never pool epochs or events across nights and call the pooled count n.
 
 ## Report
 
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+<Estimate> <unit> (95 % interval <low> to <high>, <n people> people).
+Caveat: <the one that matters, often the number of people>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
+
 ```
 Unit: person (<n people>, <n nights>). Summary per person: <mean of nights>.
 Estimate <value> <unit>, 95 % interval <low> to <high> (person bootstrap, <B> resamples, seed <s>).

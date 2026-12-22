@@ -85,6 +85,17 @@ result lets the settings fit the result.
 
 ## Report
 
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+Wrote <output>: <what was applied>. Quality ok <a> % before, <b> % after.
+Caveat: <the one that matters: clipped samples, a skipped notch, annotations not copied>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
+
 ```
 Preprocess <recordingId> -> <output> (<outputId>).
 Applied: <band-pass low-high Hz | high-pass | low-pass>, <notch Hz>, <resample Hz>, channels <labels>. Settings agreed before the run.

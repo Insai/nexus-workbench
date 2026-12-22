@@ -4,10 +4,23 @@ All notable changes to this package are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - unreleased
 
 ### Added
 
+- `compare_hypnograms` says whether one file is shifted by whole epochs (`alignment`), how
+  often each side changes stage (`stageChanges`) and how many disagreements sit at a stage
+  change (`disagreements`).
+- `compare_events` returns `timing` (how late or early matched events are, and how well they
+  overlap) and, with the new `hypnogram_path`, results per sleep stage (`byStage`).
+- `compute_band_power` takes `same_epochs`: only epochs that are ok on every channel, so
+  channels can be compared. The result's `epochs` says when they rest on different ones.
+- `nexus-workbench sample` also writes `sample_README.md`: that the night is synthetic, and
+  what was planted, as an answer key.
+- `doctor` and `setup` say when Claude Code settings hide a skill (`skillOverrides`). `doctor`
+  also says when the skill copies are old or missing. A hidden skill gave no error before.
+- `scripts/check_skill_loading.py` checks that an agent loads the right skill for the prompts
+  in `evals/skill_loading.json`, also among many other skills.
 - `get_stages` and `nexus-workbench stages --json` now also return `stagesList`, the stage
   of each epoch as a list (`["W", "W", "N1", "N2", …]`), so its length is always `nEpochs`.
   They also return `stageCounts` (epochs per stage code) and `stageMinutes` (minutes per
@@ -22,6 +35,28 @@ All notable changes to this package are listed here. The format follows
   epochs by quality grade. Computed from `get_stages` and `get_quality`, with no new
   server action. A blinded night returns `{"hidden": "blind"}` and quality is not read
   (INS-4652).
+
+### Changed
+
+- Skills and prompts ask for a short answer by default: the result, one caveat and the next
+  step. The full report comes when you ask for it.
+
+### Fixed
+
+- The plugin installs the skills of the latest release, not of `main`, so they match the
+  server it starts from PyPI.
+- The update command. `setup` installs an exact version, which `uv tool upgrade` never moves
+  past, so the documented command said "Nothing to upgrade". It is now
+  `uv tool install nexus-workbench@latest`, then `nexus-workbench setup --no-login`.
+- The detail tools answer a malformed server reply with `unexpected_response` instead of
+  failing with an internal error or guessing. `find_stretches` no longer fails on a `null`
+  `epochSec`; an `nEpochs` that is not an integer (`null` or `3.0`) is refused, so the
+  epoch count check is never skipped; `available: true` with no `stages` is refused; and
+  `find_stretches` refuses quality grades for more epochs than the stages have (INS-4750).
+- `find_stretches` on a recording never graded now returns `longestEpochs` (0), so the
+  result has the same keys whether or not quality was graded (INS-4750).
+- The review-loop and scorer-agreement skills point agents to `stagesList` and
+  `find_stretches` instead of the run-together `stages` string (INS-4750).
 
 ## [0.2.2] - 2026-12-15
 

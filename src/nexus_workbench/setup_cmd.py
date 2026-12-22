@@ -462,6 +462,85 @@ def install_skill(runner: Runner, source: Path, target_root: Path) -> str:
     return "updated" if existing_version is not None else "installed"
 
 
+#: ``skillOverrides`` values that keep Claude Code from loading a skill by itself.
+HIDDEN_OVERRIDES = {
+    "off": "switched off",
+    "user-invocable-only": "hidden from the agent",
+}
+
+
+def claude_settings_files() -> list[Path]:
+    """Claude Code settings that can hide a skill here, the strongest last."""
+    folder = Path.cwd() / ".claude"
+    return [
+        claude_skills_dir().parent / "settings.json",
+        folder / "settings.json",
+        folder / "settings.local.json",
+    ]
+
+
+def hidden_claude_skills(names: list[str]) -> dict[str, tuple[str, Path]]:
+    """Our skills that Claude Code settings hide: name to (what the setting does, the file).
+
+    A hidden skill fails silently: the agent never sees it and works without its rules.
+    """
+    found: dict[str, tuple[str, Path]] = {}
+    for path in claude_settings_files():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        overrides = data.get("skillOverrides") if isinstance(data, dict) else None
+        if not isinstance(overrides, dict):
+            continue
+        for name in names:
+            value = overrides.get(name)
+            if not isinstance(value, str):
+                continue
+            if value in HIDDEN_OVERRIDES:
+                found[name] = (HIDDEN_OVERRIDES[value], path)
+            else:
+                found.pop(name, None)
+    return found
+
+
+def hidden_skills_warning(names: list[str]) -> list[str]:
+    """One line per settings file that hides some of our skills, with the fix."""
+    by_file: dict[Path, list[str]] = {}
+    for name, (_, path) in hidden_claude_skills(names).items():
+        by_file.setdefault(path, []).append(name)
+    return [
+        f"{len(hidden)} of {len(names)} skills are hidden from Claude Code by skillOverrides in "
+        f"{path}: {', '.join(sorted(hidden))}. Remove those entries to use them."
+        for path, hidden in by_file.items()
+    ]
+
+
+def skills_report(agent: str) -> list[str]:
+    """What ``doctor`` says about the skill copies of ``agent``."""
+    names = [s.name for s in list_skills(packaged_skills_dir())]
+    if not names:
+        return []
+    root = claude_skills_dir() if agent == "claude" else codex_skills_dir()
+    versions = {n: _marker_version(root / n) for n in names}
+    ours = [n for n in names if versions[n] is not None]
+    if not ours:
+        return [
+            f"Skills: none from setup in {root}. Run `nexus-workbench setup`, unless you "
+            "installed the plugin, which brings its own."
+        ]
+    lines = [f"Skills: {len(ours)} of {len(names)} in {root}"]
+    old = sorted({str(versions[n]) for n in ours if versions[n] != __version__})
+    if old or len(ours) < len(names):
+        why = f"from version {', '.join(old)}" if old else "not all installed"
+        lines.append(
+            f"Skills are {why}; this is {__version__}. Run `nexus-workbench setup --no-login`."
+        )
+    if agent == "claude":
+        lines += hidden_skills_warning(ours)
+    return lines
+
+
 # ---------------------------------------------------------------------------
 # The command
 # ---------------------------------------------------------------------------
@@ -647,6 +726,10 @@ def run_setup(
         done = [f"{len(v)} {k}" for k, v in sorted(counts.items())]
         runner.say(f"  {label}: {', '.join(done) or 'nothing to do'} in {root}")
         summary.append(f"{label}: skills in {root} ({', '.join(done)})")
+        if agent == "claude":
+            for line in hidden_skills_warning([s.name for s in skills]):
+                print(f"  {label}: {line}", file=err)
+                summary.append(f"{label}: {line}")
 
     # Step 4
     runner.say("4. Sign in")

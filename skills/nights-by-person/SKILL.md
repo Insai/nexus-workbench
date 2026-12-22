@@ -59,6 +59,17 @@ nights by `personKey` and summarises with the person as the unit.
 
 ## Report
 
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+<n people> people, <n nights> nights; <metric> <summary> across people.
+Caveat: <the one that matters, for example nights with no person or a truncated list>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
+
 ```
 Nights by person, <project or workspace>: <n people> people, <n nights> nights (<n unknown> with no person).
 Nights per person: fewest <a>, median <m>, most <b>.

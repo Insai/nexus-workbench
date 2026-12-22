@@ -1291,6 +1291,7 @@ def test_sample_then_qc(tmp_path: Path, capsys) -> None:
     out = capsys.readouterr().out
     written = sorted(p.name for p in out_dir.iterdir())
     assert written == [
+        "sample_README.md",
         "sample_events_candidate.json",
         "sample_events_reference.csv",
         "sample_hypnogram.csv",
@@ -1328,7 +1329,14 @@ def test_sample_says_what_it_writes_first(
         seen.append(capsys.readouterr().out)  # what was printed before the work started
         return {
             k: f"{out_dir}/{k}"
-            for k in ("edf", "hypnogram", "hypnogramScorer2", "eventsReference", "eventsCandidate")
+            for k in (
+                "readme",
+                "edf",
+                "hypnogram",
+                "hypnogramScorer2",
+                "eventsReference",
+                "eventsCandidate",
+            )
         }
 
     monkeypatch.setattr(sample, "make_sample_night", fake)

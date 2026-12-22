@@ -49,7 +49,7 @@ def split_stages(stages: str) -> list[str]:
     if not isinstance(stages, str) or not STAGES_SHAPE.match(stages):
         raise BridgeError(
             "The workspace sent a stage sequence this version does not understand. "
-            "Update with `uv tool upgrade nexus-workbench`, then try again.",
+            "Update with `uv tool install nexus-workbench@latest`, then try again.",
             code="unexpected_response",
         )
     return STAGE_CODE.findall(stages)
@@ -69,15 +69,22 @@ def _epoch_sec(result: dict[str, Any]) -> float:
 def checked_codes(result: dict[str, Any]) -> list[str]:
     """The per-epoch codes of an available ``get_stages`` result, checked against ``nEpochs``.
 
-    Raises :class:`BridgeError` (``unexpected_response``) when the string is malformed or its
-    code count differs from ``nEpochs``.
+    Raises :class:`BridgeError` (``unexpected_response``) when the string is malformed, when
+    ``nEpochs`` is sent but is not an integer (``null`` and ``3.0`` included), or when the code
+    count differs from it.
     """
     codes = split_stages(result.get("stages"))  # type: ignore[arg-type]
     n = result.get("nEpochs")
-    if isinstance(n, int) and not isinstance(n, bool) and n != len(codes):
+    if "nEpochs" in result and (not isinstance(n, int) or isinstance(n, bool)):
+        raise BridgeError(
+            "The workspace sent an epoch count this version does not understand. "
+            "Update with `uv tool install nexus-workbench@latest`, then try again.",
+            code="unexpected_response",
+        )
+    if n is not None and n != len(codes):
         raise BridgeError(
             f"The workspace said {n} epochs but sent {len(codes)} stage codes. "
-            "Update with `uv tool upgrade nexus-workbench`, then try again.",
+            "Update with `uv tool install nexus-workbench@latest`, then try again.",
             code="unexpected_response",
         )
     return codes
@@ -91,9 +98,18 @@ def with_stage_list(result: Any) -> Any:
     decimal). ``nEpochs`` and ``epochSec`` are filled in when the server left them out.
     ``stages`` stays as the server sent it, for callers that read the string. A result
     without stages (hidden, not available, an error) comes back unchanged. Raises
-    :class:`BridgeError` as :func:`checked_codes` does.
+    :class:`BridgeError` as :func:`checked_codes` does, and when ``available`` is true but
+    no ``stages`` came.
     """
-    if not isinstance(result, dict) or result.get("hidden") or "stages" not in result:
+    if not isinstance(result, dict) or result.get("hidden"):
+        return result
+    if "stages" not in result:
+        if result.get("available"):
+            raise BridgeError(
+                "The workspace said stages are available but sent none. "
+                "Update with `uv tool install nexus-workbench@latest`, then try again.",
+                code="unexpected_response",
+            )
         return result
     codes = checked_codes(result)
     epoch = _epoch_sec(result)
@@ -147,7 +163,7 @@ def fetch_events(
         if not isinstance(got, list):
             raise BridgeError(
                 "The workspace sent events this version does not understand. "
-                "Update with `uv tool upgrade nexus-workbench`, then try again.",
+                "Update with `uv tool install nexus-workbench@latest`, then try again.",
                 code="unexpected_response",
             )
         rows.extend(e for e in got if isinstance(e, dict))

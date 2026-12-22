@@ -37,6 +37,15 @@ claude plugin validate . --strict
 
 The last line needs Claude Code. It checks the plugin and marketplace manifests.
 
+If you change a skill's name or description, or an example prompt in the README, also check
+that an agent still loads the right skill. This runs Claude Code on your own account, so CI
+does not do it:
+
+```sh
+uv run python scripts/check_skill_loading.py            # every prompt in evals/skill_loading.json
+uv run python scripts/check_skill_loading.py --crowd 150  # among 150 other skills
+```
+
 Tests never contact Workbench. The workspace tools are tested against a fake API in
 `tests/fake_api.py`, which implements the contract's version 1.1 rules (scopes, switches,
 blinding, caps, `opId`, audit). A change to those rules starts in the contract, then the
@@ -147,7 +156,9 @@ The version is written in five places: `pyproject.toml`,
 6. Approve the `pypi` deployment in the Actions run, if the environment asks for it.
 7. After the release, set the next development version, like
    `python scripts/bump_version.py 1.2.4.dev0`, and add a new unreleased section to the
-   changelog.
+   changelog. In the same commit, set `ref` in `.claude-plugin/marketplace.json` to the new
+   tag. Plugin users get the skills of that tag, and their server comes from PyPI, so moving
+   it before the release would give them skills for tools they do not have yet.
 
 The release stops before publishing if any of the versions differs from the tag,
 if a version contains `dev`, or if the changelog section is missing or still says

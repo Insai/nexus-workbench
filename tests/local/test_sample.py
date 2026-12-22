@@ -12,7 +12,7 @@ import pytest
 from nexus_workbench.local import api
 from nexus_workbench.local.sample import make_sample_night
 
-KEYS = ("edf", "hypnogram", "hypnogramScorer2", "eventsReference", "eventsCandidate")
+KEYS = ("readme", "edf", "hypnogram", "hypnogramScorer2", "eventsReference", "eventsCandidate")
 
 
 def test_deterministic_with_a_seed(tmp_path: Path) -> None:
@@ -114,3 +114,43 @@ def test_band_power_is_sensible(night: dict[str, Any]) -> None:
         assert max(delta, key=delta.__getitem__) == "N3"
         assert max(alpha, key=alpha.__getitem__) == "W"
         assert sum(v["epochs"] for v in st.values()) == c["epochsUsed"]
+
+
+def test_readme_says_synthetic_and_gives_the_answers(night: dict[str, Any]) -> None:
+    text = Path(night["readme"]).read_text(encoding="utf-8")
+    p = night["planted"]
+    assert "synthetic" in text.splitlines()[0]
+    assert "Nothing here comes from a person" in text
+    for part in ("flat", "railed"):
+        span = p[part]
+        assert (
+            f"{span['channel']} is {part} from {span['startSec']} s to {span['endSec']} s" in text
+        )
+    assert f"{p['disagreementEpochs']} epochs, picked at random" in text
+    for key in ("reference", "matched", "missed", "extra"):
+        assert str(p["events"][key]) in text
+
+
+def test_same_epochs_makes_channels_comparable(night: dict[str, Any]) -> None:
+    own = api.compute_band_power(night["edf"], hypnogram_path=night["hypnogram"])
+    same = api.compute_band_power(night["edf"], hypnogram_path=night["hypnogram"], same_epochs=True)
+    assert own["epochs"]["sameOnEveryChannel"] is False
+    assert same["epochs"]["sameOnEveryChannel"] is True
+    used = {c["epochsUsed"] for c in same["channels"]}
+    assert used == {own["epochs"]["okOnEveryChannel"]} == {own["channels"][1]["epochsUsed"]}
+    stages = [{k: v["epochs"] for k, v in c["byStage"].items()} for c in same["channels"]]
+    assert stages[0] == stages[1]
+    assert same["channels"][1]["absolute"] == own["channels"][1]["absolute"]
+    alone = api.compute_band_power(night["edf"], channels=["C3-M2"])
+    assert alone["epochs"]["sameOnEveryChannel"] is True
+
+
+def test_event_results_find_the_late_detector_and_the_wake_extras(night: dict[str, Any]) -> None:
+    r = api.compare_events(
+        night["eventsReference"], night["eventsCandidate"], hypnogram_path=night["hypnogram"]
+    )
+    assert r["timing"]["onsetOffsetMedianSec"] == pytest.approx(0.2, abs=1e-6)
+    e = night["planted"]["events"]
+    assert r["byStage"]["N2"]["matched"] == e["matched"]
+    assert r["byStage"]["N2"]["missed"] == e["missed"]
+    assert r["byStage"]["W"]["extra"] == e["extra"]

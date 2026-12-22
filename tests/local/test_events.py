@@ -1,20 +1,30 @@
 from __future__ import annotations
 
 import random
-import time
+from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from nexus_workbench.local import api
 from nexus_workbench.local.events import (
     Event,
+    MatchTooLong,
     _overlaps,
+    _RefIndex,
     as_events,
+    by_stage,
     match_events,
     score_events,
     shuffled_null,
+    timing,
 )
+
+#: Positions examined per event that count as "close to linear". All pairs would be thousands.
+WORK_PER_EVENT = 5
+#: Documented limit for all shuffles together.
+SHUFFLE_WORK = 10_000_000
 
 
 def test_overlap_matching_with_a_tolerance() -> None:
@@ -128,34 +138,56 @@ def test_shuffled_null_is_deterministic_and_below_a_perfect_match() -> None:
     assert shuffled_null([], ref)["nShuffles"] == 0
 
 
-def test_matching_stays_quick_with_a_long_reference_event(tmp_path: Path) -> None:
+@pytest.fixture
+def work(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The matching work of each pass, the real match first and then the shuffles. Counted in
+    positions examined, not seconds, so a busy computer cannot fail these tests."""
+    seen: list[int] = []
+    real: Callable[..., tuple[object, int]] = _RefIndex.match
+
+    def counted(self: _RefIndex, *args: object, **kw: object) -> tuple[object, int]:
+        try:
+            result, spent = real(self, *args, **kw)
+        except MatchTooLong:
+            seen.append(-1)
+            raise
+        seen.append(spent)
+        return result, spent
+
+    monkeypatch.setattr(_RefIndex, "match", counted)
+    return seen
+
+
+def test_matching_stays_quick_with_a_long_reference_event(tmp_path: Path, work: list[int]) -> None:
     """One reference event spans the night: matching must not become candidates times refs."""
     rng = random.Random(1)  # noqa: S311 (test data, not security)
     cand = tmp_path / "cand.csv"
     cand.write_text("".join(f"{rng.uniform(0, 28790):.2f},5\n" for _ in range(2000)))
     ref = tmp_path / "ref.csv"
     ref.write_text("0,28800\n" + "".join(f"{rng.uniform(0, 28790):.2f},5\n" for _ in range(2000)))
-    t0 = time.perf_counter()
     r = api.compare_events(str(ref), str(cand))
-    assert time.perf_counter() - t0 < 20
+    assert work[0] < WORK_PER_EVENT * 4001
+    assert sum(work[1:]) <= SHUFFLE_WORK
     assert r["shuffledNull"]["nShuffles"] >= 1
 
 
-def test_matching_stays_quick_with_many_events_and_a_wide_tolerance(tmp_path: Path) -> None:
+def test_matching_stays_quick_with_many_events_and_a_wide_tolerance(
+    tmp_path: Path, work: list[int]
+) -> None:
     rng = random.Random(2)  # noqa: S311 (test data, not security)
     cand = tmp_path / "cand.csv"
     cand.write_text("".join(f"{rng.uniform(0, 28790):.2f},5\n" for _ in range(20_000)))
     ref = tmp_path / "ref.csv"
     ref.write_text("".join(f"{rng.uniform(0, 28790):.2f},5\n" for _ in range(20_000)))
-    t0 = time.perf_counter()
     r = api.compare_events(str(ref), str(cand), tolerance_sec=3600)
-    assert time.perf_counter() - t0 < 20
+    assert work[0] < WORK_PER_EVENT * 40_000
+    assert sum(work[1:]) <= SHUFFLE_WORK
     null = r["shuffledNull"]
     assert 1 <= null["nShuffles"] < 200 and null["reduced"] is True
     assert r["matched"] > 19_000
 
 
-def test_default_shuffles_all_run_on_an_ordinary_night(tmp_path: Path) -> None:
+def test_default_shuffles_all_run_on_an_ordinary_night(tmp_path: Path, work: list[int]) -> None:
     """3,000 reference events and a detector that finds each one a little off: all 200
     default shuffles run, and none is dropped for the work bound."""
     rng = random.Random(5)  # noqa: S311 (test data, not security)
@@ -169,9 +201,9 @@ def test_default_shuffles_all_run_on_an_ordinary_night(tmp_path: Path) -> None:
             for t, d in rows
         )
     )
-    t0 = time.perf_counter()
     r = api.compare_events(str(ref), str(cand), recording_hours=8)
-    assert time.perf_counter() - t0 < 20
+    assert work[0] < WORK_PER_EVENT * 6000
+    assert sum(work[1:]) <= SHUFFLE_WORK
     null = r["shuffledNull"]
     assert null["nShuffles"] == 200 and null["reduced"] is False
 
@@ -208,19 +240,23 @@ def test_onset_matcher_equals_all_pairs() -> None:
             assert got == want
 
 
-def test_matching_stays_quick_with_many_identical_long_reference_events(tmp_path: Path) -> None:
+def test_matching_stays_quick_with_many_identical_long_reference_events(
+    tmp_path: Path, work: list[int]
+) -> None:
     rng = random.Random(4)  # noqa: S311 (test data, not security)
     cand = tmp_path / "cand.csv"
     cand.write_text("".join(f"{rng.uniform(0, 28790):.2f},5\n" for _ in range(20_000)))
     ref = tmp_path / "ref.csv"
     ref.write_text("0,28800\n" * 20_000)
-    t0 = time.perf_counter()
     r = api.compare_events(str(ref), str(cand))
-    assert time.perf_counter() - t0 < 20
+    assert work[0] < WORK_PER_EVENT * 40_000
+    assert sum(work[1:]) <= SHUFFLE_WORK
     assert r["matched"] == 20_000
 
 
-def test_matching_that_would_take_too_long_is_a_plain_error(tmp_path: Path) -> None:
+def test_matching_that_would_take_too_long_is_a_plain_error(
+    tmp_path: Path, work: list[int]
+) -> None:
     """Reference events near every candidate that never overlap it enough: refused, quickly."""
     cand = tmp_path / "cand.csv"
     cand.write_text("10000,5\n" * 20_000)
@@ -228,7 +264,68 @@ def test_matching_that_would_take_too_long_is_a_plain_error(tmp_path: Path) -> N
     ref.write_text(
         "9000,2047\n" + "".join(f"{10187.5 + k * 1e-3:.3f},1025\n" for k in range(20_000))
     )
-    t0 = time.perf_counter()
     with pytest.raises(api.LocalToolError, match="would take too long"):
         api.compare_events(str(ref), str(cand), min_overlap=5)
-    assert time.perf_counter() - t0 < 20
+    assert work == [-1]  # stopped at the budget, and no shuffle was tried
+
+
+def test_timing_of_matched_pairs_by_hand() -> None:
+    ref = as_events([(10, 2), (20, 2), (30, 2)])
+    cand = as_events([(11, 2), (20, 4), (29.5, 2), (100, 1)])
+    r = timing(cand, ref, match_events(cand, ref).pairs)
+    assert r is not None
+    assert r["onsetOffsetMedianSec"] == 0.0  # +1, 0, -0.5
+    assert r["durationDifferenceMedianSec"] == 0.0  # 0, +2, 0
+    # Overlap over union: 1/3, 2/4, 1.5/2.5.
+    assert r["overlapMedian"] == pytest.approx(0.5)
+    assert r["overlapAtLeastHalfShare"] == pytest.approx(2 / 3)
+    assert timing(cand, ref, []) is None
+
+
+def test_timing_of_zero_length_pairs_has_no_overlap() -> None:
+    e = as_events([(10, 0)])
+    r = timing(e, e, [(0, 0)])
+    assert r is not None and r["onsetOffsetMedianSec"] == 0
+    assert r["overlapMedian"] is None and r["overlapAtLeastHalfShare"] is None
+
+
+def test_by_stage_splits_one_match_and_adds_up() -> None:
+    ref = as_events([(5, 2), (29, 4), (65, 2), (95, 1)])
+    cand = as_events([(5, 2), (28, 3.5), (40, 1), (200, 1)])
+    mr = match_events(cand, ref)
+    r = by_stage(cand, ref, mr, np.array([0, 2, 2, -1]), 30.0, ("W", "N1", "N2", "N3", "R"))
+    # The pair at 29 s: the candidate's midpoint is in W, the reference's (31 s) in N2.
+    assert (r["W"]["matched"], r["W"]["missed"], r["W"]["extra"]) == (1, 0, 0)
+    assert (r["N2"]["matched"], r["N2"]["missed"], r["N2"]["extra"]) == (1, 1, 1)
+    # In an unscored epoch, and past the end of the hypnogram.
+    assert (r["unscored"]["missed"], r["unscored"]["extra"]) == (1, 1)
+    assert r["N2"]["falsePositivesPerHour"] == pytest.approx(60.0)  # 1 in one minute
+    assert r["R"]["f1"] is None and r["R"]["falsePositivesPerHour"] is None
+    for key, total in (("matched", 2), ("missed", len(mr.missed)), ("extra", len(mr.extra))):
+        assert sum(int(v[key] or 0) for v in r.values()) == total
+
+
+def test_event_hypnogram_must_fit_the_recording(tmp_path: Path) -> None:
+    ev, hyp = tmp_path / "e.csv", tmp_path / "h.txt"
+    ev.write_text("10,1\n500,1\n")
+    hyp.write_text("N2\n" * 10)
+    with pytest.raises(api.LocalToolError, match="after the end of the hypnogram"):
+        api.compare_events(str(ev), str(ev), hypnogram_path=str(hyp))
+    with pytest.raises(api.LocalToolError, match="about 120"):
+        api.compare_events(str(ev), str(ev), hypnogram_path=str(hyp), recording_hours=1)
+    assert "byStage" not in api.compare_events(str(ev), str(ev))
+
+
+def test_hourly_rate_leaves_out_events_past_the_hypnogram() -> None:
+    """Their time is not in the minutes, so counting them would inflate the rate."""
+    cand = as_events([(95, 1), (125, 1), (130, 1)])  # one in an unscored epoch, two past the end
+    mr = match_events(cand, [])
+    r = by_stage(cand, [], mr, np.array([0, 2, 2, -1]), 30.0, ("W", "N1", "N2", "N3", "R"))
+    assert r["unscored"]["extra"] == 3 and r["unscored"]["minutes"] == 0.5
+    assert r["unscored"]["falsePositivesPerHour"] == pytest.approx(120.0)  # 1 in half a minute
+
+
+def test_exactly_half_overlap_counts_as_half() -> None:
+    ref, cand = as_events([(0.1, 0.3)]), as_events([(0.2, 0.3)])  # 0.2 shared of 0.4
+    r = timing(cand, ref, [(0, 0)])
+    assert r is not None and r["overlapAtLeastHalfShare"] == 1.0

@@ -1,0 +1,19 @@
+{
+  "about": "Prompts a researcher would type, and the skill that must load. scripts/check_skill_loading.py runs them; tests/test_skills.py checks this file.",
+  "cases": [
+    {"prompt": "Check the signal quality of ./nexus-sample/sample_night.edf", "skill": "signal-qc", "readme": true},
+    {"prompt": "Compare ./nexus-sample/sample_hypnogram.csv with ./nexus-sample/sample_hypnogram_scorer2.txt", "skill": "scorer-agreement", "readme": true},
+    {"prompt": "Compute band power per sleep stage for ./nexus-sample/sample_night.edf with the hypnogram ./nexus-sample/sample_hypnogram.csv", "skill": "band-power-by-stage", "readme": true},
+    {"prompt": "Compare the events in ./nexus-sample/sample_events_candidate.json with ./nexus-sample/sample_events_reference.csv", "skill": "event-detector-eval"},
+    {"prompt": "What's in ./nexus-sample/sample_night.edf? Is it usable?", "skill": "edf-intake"},
+    {"prompt": "Remove the 50 Hz hum from ./nexus-sample/sample_night.edf and downsample it to 64 Hz", "skill": "preprocess-and-qc"},
+    {"prompt": "Sign me in to Workbench so you can propose marks", "skill": "connect-workbench"},
+    {"prompt": "Put the flat stretches of my recording on the Workbench desk and send them to a reviewer", "skill": "review-loop"},
+    {"prompt": "How many nights do we have per participant in our Workbench project?", "skill": "nights-by-person"},
+    {"prompt": "Before we compare my two spindle detectors, help me lock the analysis plan", "skill": "prereg"},
+    {"prompt": "My stager gets kappa 0.92 on the test set. Why is this number so good? Could it be leaking?", "skill": "leakage-check"},
+    {"prompt": "I have delta power for 12 people, 3 nights each, in two groups. Which test should I use for a p-value?", "skill": "stats-rails"},
+    {"prompt": "My analysis found no effect of the drug on spindles. Double-check that before I write it up", "skill": "verify-before-verdict"},
+    {"prompt": "What does REM stand for?", "skill": null}
+  ]
+}

@@ -38,7 +38,9 @@ comparison.
 5. `recording_hours`: the recording length. Needed for false positives per hour and used as
    the span of the null. Take it from `durationSec` of `inspect_edf` divided by 3600. For
    an `EDF+D` file that is recorded time, not the span; ask how event times were counted.
-6. `seed` and `n_shuffles` (default 0 and 200; `n_shuffles` from 0 to 2000). Keep the seed
+6. `hypnogram_path` (with `epoch_sec` if it is not 30): results per sleep stage. Give it
+   whenever a hypnogram of the recording exists.
+7. `seed` and `n_shuffles` (default 0 and 200; `n_shuffles` from 0 to 2000). Keep the seed
    fixed so the null repeats.
 
 If the researcher wants results at several thresholds, agree the list in advance and
@@ -60,6 +62,8 @@ report all of them, not the best one.
 | `precision`, `recall`, `f1` | `matched / candidate`, `matched / reference`, and their harmonic mean. `precision` is `null` with no candidate events and `recall` is `null` with no reference events. `f1` is `null` only when both are empty, and 0 when one is. |
 | `falsePositivesPerHour` | `extra / recordingHours`; `null` without `recording_hours`. |
 | `matching` | Rule (greedy one to one, closest midpoint first), `minOverlapSec`, `toleranceSec`. |
+| `timing` | Over matched pairs. `onsetOffsetMedianSec` with `P5` and `P95`: candidate minus reference, so positive is late. `durationDifferenceMedianSec`: positive is longer. `overlapMedian`: intersection over union. `null` with no match. |
+| `byStage` | With a hypnogram: `minutes`, `matched`, `missed`, `extra`, the rates and `falsePositivesPerHour` per stage, plus `unscored`. One whole-night match, split by the stage at each event's midpoint; a matched pair counts in the reference event's stage. |
 | `shuffledNull` | `method`, `seed`, `nShuffles`, `reduced`, `f1Mean`, `f1P95`, `recallMean`. |
 
 ## Evaluate on workspace events
@@ -111,6 +115,14 @@ unless the researcher says so.
 - Give counts (`matched`, `missed`, `extra`) before rates.
 - Give precision and recall, not only F1. A detector can buy recall with false positives.
 - Give `falsePositivesPerHour`; it is what a reader can picture.
+- Use `timing` and `byStage` to say where the detector goes wrong. A steady
+  offset has several possible causes: the detector's own delay, filter delay, a different idea
+  of where an event starts, or clocks that differ. The numbers cannot tell which, so report the
+  offset and ask; do not shift the events. Do not write a script for either.
+- If the result has no `timing`, the installed nexus-workbench is older than 0.3.0 and ignored
+  `hypnogram_path` without saying so. Do not report stages or timing. Say so, and give the update:
+  `uv tool install nexus-workbench@latest`, or for the plugin
+  `uvx nexus-workbench@latest --version`, then restart the agent session.
 - State the matching rule and thresholds in one line.
 - One night is one result. For several nights or people, report per night and a summary
   per person (stats-rails skill), not events pooled across nights.
@@ -131,6 +143,18 @@ unless the researcher says so.
   only.
 
 ## Report
+
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+F1 <f1> (precision <precision>, recall <recall>): <matched> matched, <missed> missed, <extra> extra; 95 % of random shifts give <f1P95> or less. (When `f1P95` is `null`: chance level not computed.)
+<Where it goes wrong, in one sentence: late or early, or one stage with most extras.>
+Caveat: <the one that matters>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
 
 ```
 Events, reference <fileIdReference>, candidate <fileIdCandidate> (workspace:<id>:machine when from Workbench), label <label or all>.

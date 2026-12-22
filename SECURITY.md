@@ -18,11 +18,12 @@ not to.
 ## Supported versions
 
 Only the latest release gets security fixes. Update with
-`uv tool upgrade nexus-workbench`.
+`uv tool install nexus-workbench@latest`.
 
 | Version | Supported |
 |---|---|
-| 0.1.x | yes |
+| Latest release | yes |
+| Older | no |
 
 ## What the package touches
 

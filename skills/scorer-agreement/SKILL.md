@@ -39,9 +39,14 @@ come from misaligned files, not from the scorers, so check alignment first.
    call, `firstColumn` says how each file's first column was read; check it matches what
    the file holds, and that `epochsTotal` equals the recording's `durationSec / epoch_sec`
    before trusting the result. If either does not, stop and ask.
-6. A shift by one or more epochs shows as confusion spread along stage transitions and
-   kappa well below what the per-stage minutes suggest. If you suspect a shift, stop and
-   ask. A shifted copy is a new file the researcher should make and name.
+6. Shifted files. Do not write a script for this: `alignment` tries every shift up to 20
+   epochs either way. If `likelyShifted` is `true`, lead with that, say the shift
+   (`bestShiftEpochs`; positive means `b` runs late) and both kappas, and ask before using
+   any number. A shifted copy is a new file the researcher should make and name. A
+   best shift of 20 or -20 is the edge of the search: the true shift may be larger, even when `likelyShifted` is `false`. `null`
+   means it could not be judged: fewer than about 260 epochs scored in both files, or kappa undefined.
+   When kappa is near zero and `likelyShifted` is `false`, ask whether both files are of
+   the same night.
 
 ## Workspace stages
 
@@ -50,7 +55,10 @@ One side can come from a Workbench recording. This needs sign-in with the `detai
 
 1. Find the recording with `list_recordings`. `machineAvailable` says machine staging
    exists. Optionally read it first with `get_stages` to see `nEpochs`, `epochSec` and the
-   model.
+   model. Read the stages from `stagesList`: one code per epoch, so its length is
+   `nEpochs`. `stageCounts` and `stageMinutes` give the totals. Do not split the
+   run-together `stages` string yourself; codes have one or two characters, and counting
+   characters gives the wrong number of epochs.
 2. Call `compare_hypnograms` with `recording_id`, `source` and the path of the other side
    only. Leave out `path_a` to make the workspace side the reference, or `path_b` to make
    it the other side. `source` is `machine` (the primary machine staging) or `mine` (the
@@ -62,6 +70,9 @@ One side can come from a Workbench recording. This needs sign-in with the `detai
 5. The file must cover the same epochs from the recording start. Run every alignment check
    above; Workbench epochs start at the recording start, and many exported hypnograms start
    at lights-off.
+6. To compare only a clean stretch of one stage (for example ten minutes of N2 with good
+   signal), find it with `find_stretches`. Do not write your own script over the stages
+   for it.
 
 If the tool answers that you are blinded on the recording, the machine staging is withheld
 by design. Do not try to infer it. Your own scoring (`source` `mine`) is never withheld.
@@ -81,11 +92,17 @@ by design. Do not try to infer it. Your own scoring (`source` `mine`) is never w
 | `kappa` | Agreement corrected for chance from the two sides' stage proportions. `null` with no epochs, or when both sides use one stage throughout. |
 | `perStage` | For `W`, `N1`, `N2`, `N3`, `R`: `precision`, `recall`, `f1`, `epochsA`, `epochsB`, `agreed`. A rate with a zero denominator is `null`. |
 | `confusion` | `rows` is `a`, `columns` is `b`, `labels` gives the order, `matrix` the counts. |
+| `alignment` | `bestShiftEpochs`, `kappaAtBestShift` and `likelyShifted`: whether moving `b` by whole epochs fits better. |
+| `stageChanges` | Stage changes in `a` and in `b`. Many more on one side means that side scores in shorter bouts. |
+| `disagreements` | `epochs` that differ, and how many sit `atStageChange` (next to a stage change in `a`). Compare `atStageChangeShare` with `allEpochsAtStageChangeShare`, the same share for all epochs: only a clearly higher share means the disagreement gathers at transitions. |
 | `stageMinutes` | Minutes per stage for each side, including `unscored`. |
 | `firstColumn` | How each file's first column was read, for `a` and `b`: `stage`, `epoch_index`, `onset_seconds` (rows taken in order) or `ignored` (a header named another column; rows taken in order). |
 
 ## Reporting rules
 
+- If the result has no `alignment`, the installed nexus-workbench is older than 0.3.0. Say that
+  a shift was not checked, and give the update: `uv tool install nexus-workbench@latest`, or
+  for the plugin `uvx nexus-workbench@latest --version`, then restart the agent session.
 - Lead with kappa, then agreement. Raw agreement alone overstates agreement on nights
   dominated by one stage.
 - Give per-stage F1 with `epochsA` and `epochsB`. F1 on a stage with few epochs (often N1,
@@ -112,6 +129,17 @@ by design. Do not try to infer it. Your own scoring (`source` `mine`) is never w
   (person or night) and the summary before computing it.
 
 ## Report
+
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+Kappa <kappa> (agreement <agreement>, <epochsCompared> epochs). <Largest disagreement, in words.>
+Caveat: <the one that matters, for example a likely shift or a stage with few epochs>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
 
 ```
 Hypnogram agreement, a = <fileIdA> (<who scored it>), b = <fileIdB> (workspace:<id>:<source> when from Workbench), <epochSec> s epochs.

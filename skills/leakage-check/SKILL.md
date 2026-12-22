@@ -99,6 +99,17 @@ Any of these unknown is the finding. Report it and stop before computing:
 
 ## Report
 
+Give the short answer by default: the result, the one caveat that matters most, and the next
+step. The reporting rules are for the numbers you do give, not a list of things to include.
+
+```
+<Clean | leaks | cannot tell>: <the reason in one sentence>.
+Caveat: <the biggest open issue>.
+Next: <one step>.
+```
+
+Full report, only when the researcher asks for a report or for the details:
+
 ```
 Group key: <person, from mapping X>. Duplicates by recordingId: <none | list>.
 Part: <held-out | tuning>. Settings fixed before: <yes, plan at path | no>.
