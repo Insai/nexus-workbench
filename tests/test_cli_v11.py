@@ -178,7 +178,7 @@ def test_nights_and_layers(api: FakeAPI, capsys) -> None:
     sign_in(api)
     assert cli.main(["nights", "--project", "p_1"]) == 0
     out = capsys.readouterr().out
-    assert "n_1" in out and "pk_0123456789abcdef" in out and "e_0, e_1" in out
+    assert "n_1" in out and "pk_0000000000000000" in out and "e_0, e_1" in out
     assert cli.main(["layers"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].split()[:3] == ["LAYER", "ORIGIN", "STATUS"]

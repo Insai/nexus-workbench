@@ -1224,7 +1224,7 @@ def sample_data_v11(api: FakeAPI) -> None:
     api.recordings[2]["pairId"] = "n_2"
     api.recordings[3]["pairId"] = "n_2"
     api.recordings[4]["hasEvents"] = False
-    api.person_keys = {"e_0": "pk_0123456789abcdef", "e_1": "pk_0123456789abcdef"}
+    api.person_keys = {"e_0": "pk_0000000000000000", "e_1": "pk_0000000000000000"}
     api.members = [
         {"id": ME, "role": "member"},
         {"id": OWNER, "role": "owner"},

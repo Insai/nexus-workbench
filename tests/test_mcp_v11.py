@@ -193,7 +193,7 @@ def test_each_read_and_detail_tool(api: FakeAPI) -> None:
     assert sc_["whoami"]["memberId"] == ME
     assert [m for m in sc_["members"]["members"] if m.get("you")][0]["id"] == ME
     assert len(sc_["tasks"]["tasks"]) == 1 and len(sc_["tasks_all"]["tasks"]) == 2
-    assert sc_["nights"]["nights"][0]["personKey"] == "pk_0123456789abcdef"
+    assert sc_["nights"]["nights"][0]["personKey"] == "pk_0000000000000000"
     assert sc_["layers"]["layers"][0]["source"] == "analysis:ladder-3"
     assert sc_["events"]["events"][0] == {
         "onsetSec": 300.0,

@@ -203,7 +203,7 @@ def test_list_nights(api: FakeAPI) -> None:
         "id": "n_1",
         "recordingIds": ["e_0", "e_1"],
         "projectId": "p_1",
-        "personKey": "pk_0123456789abcdef",
+        "personKey": "pk_0000000000000000",
     }
     assert "projectId" not in by_id["n_2"]  # e_3 is in no project
     assert "personKey" not in by_id["n_2"]

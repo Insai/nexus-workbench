@@ -946,7 +946,7 @@ tasks you gave.
 Arguments: `project_id` (optional).
 
 ```json
-{"nights": [{"id": "n_1", "recordingIds": ["e_0", "e_1"], "projectId": "p_1", "personKey": "pk_0123456789abcdef"}, {"id": "n_2", "recordingIds": ["e_2", "e_3"]}], "truncated": false}
+{"nights": [{"id": "n_1", "recordingIds": ["e_0", "e_1"], "projectId": "p_1", "personKey": "pk_0000000000000000"}, {"id": "n_2", "recordingIds": ["e_2", "e_3"]}], "truncated": false}
 ```
 
 - A night is two or more recordings with one `pairId`. `projectId` when all share one
