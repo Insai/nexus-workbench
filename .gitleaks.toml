@@ -14,7 +14,7 @@ useDefault = true
 description = "Verified non-secrets"
 regexTarget = "secret"
 regexes = [
-  # The synthetic person key in the list_nights example (docs/tools.md) and its
-  # test (tests/test_v11_api.py). It is a made-up placeholder, not a key.
+  # The synthetic person key that older commits use in the list_nights example and
+  # its test. It is a made-up placeholder, not a key. The full-history scan needs it.
   '''^pk_0123456789abcdef$''',
 ]

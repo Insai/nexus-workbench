@@ -2,5 +2,5 @@
 # biomarker-portal scripts/phi-guard/vendor.sh: never edit this file or the
 # guard by hand. `.hooks/phi-guard.sh --check-sync` (run in CI) fails when
 # the guard's sha256 differs from the one below.
-version 7
-sha256 91784d8a1177c6d93d7c4b42184b4dc0dec6187e0997c59eddc4898f3dc1daf6
+version 9
+sha256 305b3b1d92776e5fe5b529cc4fb58f95e6256944696fb2be12524bd7249c7554

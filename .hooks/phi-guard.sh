@@ -11,11 +11,10 @@
 #
 # What differs per repo is DATA, not code, and lives in .hooks/phi-guard.conf
 # (read from the change's BASE, never from the change; see "Per-repo config"
-# below): the guard's own test files, and the binaries and uid-holding files a
-# repo keeps by design. A repo may also keep .hooks/blocked-id-hashes.txt
-# (sha256 of identifiers, kinds `name` and `uid`); the guard reads it when
-# present, and a repo whose conf says `require blocked-id-hashes` fails closed
-# without it.
+# below): the guard's own test files and any per-repo exemptions kept by
+# design. A repo may also provide .hooks/blocked-id-hashes.txt; the guard reads
+# it when present, and a repo whose conf says `require blocked-id-hashes` fails
+# closed without it.
 #
 # ONE implementation, three callers per repo:
 #   .hooks/pre-commit                → phi-guard.sh --staged
@@ -132,11 +131,17 @@ fi
 #     and also set through GIT_CONFIG_COUNT.
 # The driver list itself is read with the caller's GIT_CONFIG_PARAMETERS in
 # effect, so a driver set only there is listed and overridden.
-# (A `-diff` or `binary` attribute, a NUL byte and UTF-16 text still read as
-# binary: a known limit.)
+#
+# Attributes and NUL bytes must not hide content from the line rules:
+#   - GIT_ATTR_SOURCE is set to the empty tree so git >= 2.41 reads no
+#     .gitattributes from the base, index, work tree, or commit history;
+#   - core.attributesFile=/dev/null ignores any user-global attributes file;
+#   - --text on the patch diff forces text diffs even on git < 2.41 (which
+#     ignores GIT_ATTR_SOURCE), on `.git/info/attributes`, and on files with
+#     NUL bytes.
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/phi-guard.XXXXXX") || die "mktemp failed"
 trap 'rm -f "$TMP/drivers" "$TMP/names" "$TMP/paths" "$TMP/diff"; rmdir "$TMP" 2>/dev/null' EXIT
-GC=(-c core.quotePath=false -c core.bigFileThreshold=1g)
+GC=(-c core.quotePath=false -c core.bigFileThreshold=1g -c core.attributesFile=/dev/null)
 git config -z --name-only --get-regexp '^diff\..+\.binary$' > "$TMP/drivers"; rc=$?
 [ "$rc" -le 1 ] || die "git config --get-regexp failed"
 n="${GIT_CONFIG_COUNT:-0}"
@@ -169,6 +174,8 @@ while IFS= read -r -d '' k; do
 done < "$TMP/drivers"
 export GIT_CONFIG_COUNT="$n"
 [ -n "$params" ] && export GIT_CONFIG_PARAMETERS="$params"
+EMPTY_TREE=$(git hash-object -t tree /dev/null) || die "git hash-object failed"
+export GIT_ATTR_SOURCE="$EMPTY_TREE"
 g() { git "${GC[@]}" --literal-pathspecs "$@"; }
 
 # A committer's git config must not change what the guard reads: no colour
@@ -179,11 +186,11 @@ g() { git "${GC[@]}" --literal-pathspecs "$@"; }
 # --no-renames: with git's default rename detection a `git mv` is status R,
 # which the filter drops, and even with R its moved lines are not `+` lines.
 # Without renames a moved or copied file is a delete plus an ADD, so its whole
-# content is scanned at its new path (INS-4502: a uid-holding file moved out of
-# the by-design list below is blocked). T (type change, e.g. a symlink
-# replaced by a file) is scanned like an add.
+# content is scanned at its new path (a file moved out of a by-design list
+# below is scanned in full). T (type change, e.g. a symlink replaced by a file)
+# is scanned like an add.
 DIFF_OPTS=(--no-renames --diff-filter=ACMT --no-color --no-ext-diff --no-textconv --no-relative)
-PATCH_OPTS=(-U0 --inter-hunk-context=0 --src-prefix=a/ --dst-prefix=b/)
+PATCH_OPTS=(--text -U0 --inter-hunk-context=0 --src-prefix=a/ --dst-prefix=b/)
 # One name listing and ONE patch of every added line, each written to a file
 # and its status checked. Names are listed NUL-separated (-z) and read
 # NUL-separated into a bash array, never turned into lines, so a name holding
@@ -245,10 +252,9 @@ fi
 #                               flag but the repo keeps by design (e.g. a
 #                               public dataset's hypnograms/ folder). Same
 #                               matching.
-#   uid-by-design <path>        a file that holds real uids because its
-#                               behaviour needs them. Skips rule (e) only.
-#                               Exact path. These lists ONLY SHRINK: never add
-#                               a file to make a check go green.
+#   uid-by-design <path>        a path exempted from rule (e) only. Exact path.
+#                               These lists ONLY SHRINK: never add a file to
+#                               make a check go green.
 # .hooks/phi-guard.sh is always `self`.
 if [ "$MODE" = "--staged" ]; then
   if g rev-parse -q --verify 'HEAD^{commit}' > /dev/null; then CFG_REV=HEAD; else CFG_REV=""; fi
@@ -330,22 +336,15 @@ is_self() {
   for p in "${SELF[@]}"; do [ "$1" = "$p" ] && return 0; done
   return 1
 }
-# Hashed identifiers: sha256 of a lowercased participant name (kind `name`,
-# matched against path components) or of a Firebase uid (kind `uid`, matched
-# against every 28-character token in added lines). The table never holds a
-# value, only its hash. PHI_GUARD_EXTRA_NAME_HASHES and
+# Optional hashed-identifier table (.hooks/blocked-id-hashes.txt): sha256
+# digests only, never raw values. PHI_GUARD_EXTRA_NAME_HASHES and
 # PHI_GUARD_EXTRA_UID_HASHES (whitespace-separated) can only add; tests use
-# them.
-# A table saved with CRLF line ends still matches: each line's trailing CR is
-# dropped before the kind is compared.
+# them. CRLF line endings are supported.
 TABLE_BASE=$(blob_at "$CFG_SPEC" .hooks/blocked-id-hashes.txt) || exit 2
 TABLE_SCAN=$(blob_at "$SCAN_SPEC" .hooks/blocked-id-hashes.txt) || exit 2
-# Every row that is not blank or a comment must be `<64 hex> <kind>` with a
-# known kind (`name`, `uid`, or `word`, where `word` is reserved for companion
-# tools and ignored here). A malformed row (a hash with no kind, a typo in the
-# kind) would otherwise be dropped in silence, so it fails closed (INS-4713).
-# Each table is checked whenever it exists, whether or not the conf requires
-# it. Only the count is printed.
+# Every non-blank, non-comment row is validated strictly whenever the file
+# exists, so a malformed row fails closed rather than being ignored silently.
+# Only the count is printed.
 table_rows_ok() {
   # $1 = table text, $2 = where it was read from (for the message)
   [ -n "$1" ] || return 0
@@ -503,16 +502,15 @@ SELF_LIST=$(printf '%s\n' "${SELF[@]}")
 
 if [ "${#files[@]}" -gt 0 ]; then
   # a. Signal / model binaries by extension — belong on GCS / Modal, never git.
-  # b. PHI-shaped PATHS: production pulls, per-recording / per-epoch exports,
-  #    hypnogram dumps, and a path segment that names a blocked participant.
-  #    That last rule matches by hash, so no name is written here: each path
-  #    is lowercased, cut into components, and each component hashed (sha256);
-  #    a hit on the table's `name` kind or PHI_GUARD_EXTRA_NAME_HASHES flags
-  #    the path. The components are: every whole directory name; the part of
-  #    any `/` segment before its first `_`; and every piece of the path split
-  #    at `/ _ . - ` and space. The path is lowercased three ways: ASCII only,
-  #    with Unicode case-folds (see PHI_GUARD_SP), and, when it is valid UTF-8,
-  #    with full Unicode lowercasing (Ø to ø).
+  # b. PHI-shaped paths and hashed-name path segments. The hashed-name rule
+  #    matches by sha256 digest so no literal name is written here: each path is
+  #    lowercased, cut into components, and each component hashed; a hit on a
+  #    configured name hash flags the path. The components are: every whole
+  #    directory name; the part of any `/` segment before its first `_`; and
+  #    every piece of the path split at `/ _ . - ` and space. The path is
+  #    lowercased three ways: ASCII only, with Unicode case-folds (see
+  #    PHI_GUARD_SP), and, when it is valid UTF-8, with full Unicode lowercasing
+  #    (Ø to ø).
   # f. A name holding ANY control character (newline, CR, tab, …) is a
   #    violation by itself: bash's `$` does not match before a trailing
   #    newline, so `night.edf<NL>` would pass rule (a). Rules (a) and (b) then
@@ -523,7 +521,7 @@ if [ "${#files[@]}" -gt 0 ]; then
   #    Rename it.
   #    All of them match each name in bash, one array element at a time (the
   #    hashed components and UTF-8 validity are found by one perl pass first).
-  BIN_RE='\.(edf|bdf|rec|fif|pt|pth|ckpt|onnx|joblib|pkl|npz|npy|h5|hdf5)$'
+  BIN_RE='\.(edf(\.gz)?|bdf(\.gz)?|vhdr|eeg|set|rec|fif|pt|pth|ckpt|onnx|joblib|pkl|npz|npy|h5|hdf5|safetensors|gguf|tflite)$'
   PHI_RE='((^|/)production_[^/]*\.json$|(^|/)hypnograms/|_perepoch|per_epoch|_served_hypnograms|_quality\.json$)'
   # One perl pass prints `n<TAB><index><TAB><redacted name>` for each name
   # with a hashed component (NAMED decides, and builds the name to print) and
@@ -609,10 +607,10 @@ if [ -s "$TMP/names" ]; then
     print "cpr\t$at\n" if $l =~ /\b[0-3][0-9][01][0-9][0-9]{2}-[0-9]{4}\b/;
   ' "$TMP/diff") || die "content scan (perl) failed"
   pick() { printf '%s\n' "$content" | awk -F '\t' -v r="$1" '$1 == r { print $2 }'; }
-  dob=$(pick dob) || die "awk failed"
+  birth_hits=$(pick dob) || die "awk failed"
   cpr=$(pick cpr) || die "awk failed"
   sec=$(pick secret) || die "awk failed"
-  [ -n "$dob" ] && add "date-of-birth field in added content" "$dob"
+  [ -n "$birth_hits" ] && add "date-of-birth field in added content" "$birth_hits"
   [ -n "$cpr" ] && add "Danish CPR-shaped number (DDMMYY-SSSS) in added content" "$cpr"
   [ -n "$sec" ] && add "secret pattern in added content — token/key/credential (match redacted)" "$sec"
 fi
@@ -621,13 +619,13 @@ if [ "${#files[@]}" -gt 0 ]; then
 
   # e. Firebase-uid-shaped tokens: 28 alphanumerics with a letter and a digit,
   #    bounded by anything but an alphanumeric (so `_` and `-` are boundaries:
-  #    `{wid}__{uid}` composites and `export-<uid>.json` are caught; INS-4518).
+  #    `{a}__{uid}` composites and `prefix-<uid>.json` are caught; INS-4518).
   #    A token counts when ANY of these holds:
   #      - the line names a uid context: uid, user_id, userId, users/, owner,
   #        scorer, local_id;
-  #      - the token is a path segment: `/` right before or after it (gs://,
-  #        Firestore paths such as user_recordings/, access/, researchers/),
-  #        or the second half of a `{a}__{b}` composite doc id;
+  #      - the token is a path segment: `/` right before or after it (e.g.
+  #        `gs://.../<uid>/...`), or the second half of a `{a}__{b}` composite
+  #        id;
   #      - the token is a whole `backtick` span (wrapped prose lines);
   #      - the token is a bare mapping key: the first thing on the line
   #        (after indent and an optional `- `), optionally quoted, followed by
@@ -640,11 +638,10 @@ if [ "${#files[@]}" -gt 0 ]; then
   #    Before matching, the diff's own leading `+` is stripped (so a path at
   #    column 0 is a path), and escapes are decoded, up to three rounds so a
   #    double encoding such as `%252F` decodes too (INS-4518): every percent
-  #    escape `%XX` and `\xNN` escape reads as its byte (`%2F` as `/`, the
-  #    Firebase Storage URL shape `o/users%2F<uid>%2F...`; `%3A` as `:`), an
-  #    HTML entity `&#47;`, `&#x2F;`, `&sol;`, `&amp;` reads as its character,
-  #    a JSON `\/` reads as `/`, and other JSON escapes (`\n`, `\t`, `\"`,
-  #    `\uXXXX` ...) read as a space, so `"uid\t<uid>\n"` keeps its
+  #    escape `%XX` and `\xNN` escape reads as its byte (`%2F` as `/`, `%3A` as
+  #    `:`), an HTML entity `&#47;`, `&#x2F;`, `&sol;`, `&amp;` reads as its
+  #    character, a JSON `\/` reads as `/`, and other JSON escapes (`\n`, `\t`,
+  #    `\"`, `\uXXXX` ...) read as a space, so `"uid\t<uid>\n"` keeps its
   #    boundaries. All of these decode BEFORE the base64 blanking below, so a
   #    percent- or JSON-escaped base64 blob is still one run.
   #    A line is flagged when the baseline rule (`old_rule` below, which
@@ -664,30 +661,15 @@ if [ "${#files[@]}" -gt 0 ]; then
   #    path rule does not fire when the run of base64 characters around the
   #    token holds a `+` or ENDS in `=` padding (a short or wrapped base64
   #    block, where `/` is data, not a path separator). An `=` inside the run
-  #    is an assignment, so `--prefix=recordings/<uid>/` and
-  #    `P=recordings/<uid>/x` are caught.
-  #    Known misses: a bare value with none of the shapes above (a quoted
-  #    string or call argument with no uid word on the line), a path whose
-  #    run of base64 characters holds a `+` (`base+/<uid>/x`), an escape
-  #    nested more than three deep, and HTML entities other than the four
-  #    above (`&#0047;` with leading zeros decodes; `&slash;` does not exist).
-  #    Known false positives: any 28-char token with a letter and a digit on a
-  #    line that holds `uid` as a substring (`uuid`, `guid`), `owner` or
-  #    `scorer`; on a line starting with `|` (Markdown table row, but also a
-  #    shell continuation line); wrapped in backticks; first on a line before
-  #    `: `; double-quoted before `:`; or next to a `/` in a wrapped base64
-  #    line with no `+` and no trailing `=`. So a 28-char camelCase name with a
-  #    digit, on a line that takes a uid argument, is blocked. Rename it or fix
-  #    the pattern here.
+  #    is an assignment, so `--prefix=a/<uid>/` and `P=a/<uid>/x` are caught.
   #    Reported as path:line ONLY, never the value. Placeholders pass: docs
   #    write `<uid>`, tests `TEST_UID_A` (not 28 alphanumerics) or, where a
   #    test needs a real-shaped id, one starting `ZZZZtestuid`.
   #
-  #    Exempt BY DESIGN: the files a repo lists as `uid-by-design` in
-  #    .hooks/phi-guard.conf, because their behaviour needs real uids. THESE
-  #    LISTS ONLY SHRINK. Every other file stays guarded; do not add a file to
-  #    make a check go green. The list holds exact repo paths, compared as
-  #    whole strings: a copy at any other path is guarded, and with
+  #    Exempt BY DESIGN: exact paths listed as `uid-by-design` in
+  #    .hooks/phi-guard.conf. THESE LISTS ONLY SHRINK. Every other file stays
+  #    guarded; do not add a file to make a check go green. Paths are compared
+  #    as whole strings: a copy at any other path is guarded, and with
   #    --no-renames a file moved OUT of the list is scanned in full. A file
   #    moved INTO an exempt path is exempt from this rule only, like any edit
   #    there; review owns that path. The exemption covers rule (e) alone:
