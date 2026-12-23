@@ -12,7 +12,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/Insai/nexus-workbench.git",
-        "ref": "v0.4.0"
+        "ref": "v0.4.1"
       },
       "description": "Access to an Insai Workbench workspace from Claude Code, read-only unless you choose write scopes, plus local tools for EEG files. Early access. For research use only."
     }
