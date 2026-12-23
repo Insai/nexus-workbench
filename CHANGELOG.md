@@ -8,11 +8,12 @@ All notable changes to this package are listed here. The format follows
 
 ### Fixed
 
-- `preprocess` could cut off the negative half of a signal stored in V or mV, without a
-  warning. It happened when a channel's lowest value was between -0.5 and 0 and too long for
-  the header field, such as -0.187512 or -0.000123: the new file's header held 0 instead. If
-  you ran `preprocess` on such files, run it again. The input files were never changed, and
-  the usual ranges in µV were written correctly.
+- `preprocess` could cut off the negative half of a signal, without a warning. It happened when
+  the lowest value of a channel's range in the file's header was between -0.5 and 0 and too
+  long for the new header's field, such as -0.187512 or -0.000123: the new file held 0
+  instead. This mostly concerns files in V or mV. Ranges of ten million or more below zero, as
+  in some files in nV, could be cut to a tenth. If you ran `preprocess` on such files, run it
+  again. The input files were never changed, and the usual ranges in µV were written correctly.
 
 ## [0.4.0] - 2026-12-22
 
