@@ -394,12 +394,19 @@ def _pad(s: str, w: int) -> bytes:
 
 
 def _num(x: float, w: int = 8) -> str:
-    s = f"{x:.6g}"
-    if len(s) > w:
-        s = f"{x:.{max(0, w - 6)}e}"
-    if len(s) > w:
-        s = str(int(round(x)))[:w]
-    return s
+    """``x`` in at most ``w`` characters, with as many significant digits as fit.
+
+    ``0.187512`` and ``-.187512`` both fit in 8 characters, ``-0.187512`` does not. A value too
+    long for the field loses its last digits, never its size: it must not become 0.
+    """
+    for digits in range(w, 0, -1):
+        s = f"{x:.{digits}g}"
+        if len(s) > w:
+            s = re.sub(r"e([+-])0*", lambda m: "e-" if m[1] == "-" else "e", s)
+            s = re.sub(r"^(-?)0\.", r"\1.", s)
+        if len(s) <= w:
+            return s
+    raise ValueError(f"{x} does not fit in {w} characters")
 
 
 def header_number(x: float) -> float:

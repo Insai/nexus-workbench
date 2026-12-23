@@ -228,7 +228,8 @@ def preprocess(
             pmin, pmax, dmin, dmax = _output_range(
                 x, h.phys_min[i], h.phys_max[i], h.dig_min[i], h.dig_max[i]
             )
-            lo, hi = min(pmin, pmax), max(pmin, pmax)
+            written = header_number(pmin), header_number(pmax)
+            lo, hi = min(written), max(written)
             clipped = int(np.count_nonzero(~np.isfinite(x) | (x < lo) | (x > hi)))
             signals.append(
                 OutSignal(
@@ -303,12 +304,15 @@ def _output_range(
 ) -> tuple[float, float, int, int]:
     """The physical and digital range to write ``x`` with.
 
-    The input's range when every finite sample fits inside it. Otherwise the range of the
-    data plus a margin of ``RANGE_MARGIN`` of its span on each side, rounded outward to a
-    value the 8-character header field holds exactly, with the full 16-bit digital range.
+    The input's range when every finite sample fits inside it as the header writes it.
+    Otherwise the range of the data plus a margin of ``RANGE_MARGIN`` of its span on each side,
+    rounded outward to a value the 8-character header field holds exactly, with the full
+    16-bit digital range.
     A range written the other way round (minimum above maximum) stays that way round.
     """
-    lo, hi = min(phys_min, phys_max), max(phys_min, phys_max)
+    # What the header will hold, which is the range the samples are written with.
+    written = header_number(phys_min), header_number(phys_max)
+    lo, hi = min(written), max(written)
     finite = x[np.isfinite(x)]
     if finite.size == 0:
         return phys_min, phys_max, dig_min, dig_max
