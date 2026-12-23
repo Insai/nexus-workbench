@@ -6,7 +6,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from nexus_workbench.local.edf import EdfFile, OutSignal, read_header, write_edf
+from nexus_workbench.local.edf import (
+    _FLOAT,
+    EdfFile,
+    OutSignal,
+    _num,
+    header_number,
+    read_header,
+    write_edf,
+)
 from nexus_workbench.local.errors import LocalToolError
 
 from .conftest import write_test_edf
@@ -169,3 +177,27 @@ def test_header_object_holds_no_identifying_fields(tmp_path: Path) -> None:
     text = repr(h)
     for s in ("DOE", "JANE", "1971", "02.03.71", "13.14.15", "CLINIC"):
         assert s not in text
+
+
+def test_header_numbers_stay_close_to_the_value() -> None:
+    """A physical limit in 8 characters may lose digits, never its sign or its size."""
+    rng = np.random.default_rng(0)
+    values = [-0.000123, -0.003277, -0.187512, -0.5123456, -0.0002, -187.5, -3276.8, -32768.0]
+    values += list(10 ** rng.uniform(-9, 7, 5000) * rng.choice([-1, 1], 5000))
+    for v in values:
+        text = _num(v)
+        assert len(text) <= 8 and _FLOAT.match(text), (v, text)
+        assert header_number(v) == pytest.approx(v, rel=0.01), (v, text)
+    for v in (-0.000123, -0.003277, -0.187512, 0.187512, -187.5, 187.5123, 12345678.0, 0.0):
+        assert header_number(v) == v
+
+
+def test_a_small_negative_limit_does_not_clip(tmp_path: Path) -> None:
+    for limit in (0.000123, 0.003277):
+        x = 0.8 * limit * np.sin(np.arange(1000) / 7)
+        path = tmp_path / f"{limit}.edf"
+        write_edf(str(path), [OutSignal("C3-M2", x, 100, "V", -limit, limit)])
+        with EdfFile(str(path)) as edf:
+            assert edf.header.phys_min[0] == -limit
+            y = edf.header.to_physical(0, edf.read_signal(0))
+        np.testing.assert_allclose(y, x, rtol=0, atol=2 * limit / 65535)

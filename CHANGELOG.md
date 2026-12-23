@@ -4,7 +4,15 @@ All notable changes to this package are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.5.0] - unreleased
+## [0.4.1] - 2026-12-23
+
+### Fixed
+
+- `preprocess` could cut off the negative half of a signal stored in V or mV, without a
+  warning. It happened when a channel's lowest value was between -0.5 and 0 and too long for
+  the header field, such as -0.187512 or -0.000123: the new file's header held 0 instead. If
+  you ran `preprocess` on such files, run it again. The input files were never changed, and
+  the usual ranges in µV were written correctly.
 
 ## [0.4.0] - 2026-12-22
 

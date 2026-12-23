@@ -283,3 +283,45 @@ def test_a_range_written_the_other_way_round_stays_that_way(tmp_path: Path) -> N
     assert result["channels"][0]["clippedSamples"] == 0
     h = EdfFile(str(path.with_name("flipped_preprocessed.edf"))).header
     assert h.phys_min[0] > 500 and h.phys_max[0] < -500
+
+
+@pytest.mark.parametrize(
+    ("unit", "low", "high"),
+    [
+        ("V", "-.000123", ".000123"),
+        ("V", "-.003277", ".003277"),
+        ("V", "-1.88e-4", "1.875e-4"),
+        ("mV", "-.187512", "0.187512"),
+        ("mV", "-.987654", "0.987654"),
+        ("mV", "-3.2768", "3.2768"),
+        ("uV", "-187.512", "187.5123"),
+        ("uV", "-3276.8", "3276.8"),
+        # -1.234e-5 has 9 characters, so the range has to be widened.
+        ("V", "-1234e-8", "1234e-8"),
+    ],
+)
+def test_small_ranges_keep_both_halves_of_the_signal(
+    tmp_path: Path, unit: str, low: str, high: str
+) -> None:
+    """The input's header is written here by hand, so it does not depend on the code tested."""
+    t = np.arange(FS * 60) / FS
+    peak = min(abs(float(low)), float(high))
+    path = tmp_path / "small.edf"
+    write_edf(
+        str(path),
+        [OutSignal("C3-M2", 100 * np.sin(2 * np.pi * 10 * t), FS, "uV", -100.0, 100.0)],
+        edf_plus=False,
+    )
+    raw = bytearray(path.read_bytes())
+    fields = {96: unit, 104: low, 112: high}  # after the label (16) and the transducer (80)
+    for offset, text in fields.items():
+        raw[256 + offset : 256 + offset + 8] = text.encode().ljust(8)
+    path.write_bytes(raw)
+    x, _ = signal(path)
+    assert x.min() < -0.9 * peak and x.max() > 0.9 * peak
+
+    result = api.preprocess(str(path), channels=["C3-M2"])
+    y, _ = signal(path.with_name("small_preprocessed.edf"))
+    assert result["channels"][0]["clippedSamples"] == 0
+    step = (x.max() - x.min()) / 65535
+    np.testing.assert_allclose(y[: len(x)], x, rtol=0, atol=2 * step)
