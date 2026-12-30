@@ -9,9 +9,7 @@ made it.
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import math
-import os
 import re
 import sys
 import warnings
@@ -19,18 +17,26 @@ from typing import Any
 
 import numpy as np
 
-from ..install import INSTALL_YASA
 from . import quality as q
+from .addon import (
+    CENTRAL,
+    REINSTALL,
+    RESTART,
+    need_addon,
+    output_path,
+    read_uv,
+    site,
+    usable_channel,
+    write_new,
+)
 from .edf import EdfFile
 from .errors import LocalToolError
-from .labels import guess_type, safe_label, to_microvolts
+from .labels import safe_label
 from .report import content_id, display_name, json_safe, pct, rnd
 from .staging import STAGES, UNSCORED
 
 #: YASA stages 30 s epochs only.
 EPOCH_SEC = 30.0
-#: YASA needs a sample rate above this.
-MIN_RATE_HZ = 80.0
 #: The rate YASA works at.
 YASA_RATE_HZ = 100.0
 #: YASA's own minimum for a result it calls reliable.
@@ -46,40 +52,14 @@ DEFAULT_SUFFIX = "_yasa_stages.csv"
 #: Most samples read in one call, over all channels (a night of 3 channels at 512 Hz fits).
 MAX_SAMPLES = 75_000_000
 
-INSTALL = INSTALL_YASA
-REINSTALL = INSTALL.replace("install", "install --reinstall", 1)
-RESTART = "Restart the agent session."
-MIN_PYTHON = (3, 11)
-
 #: Stage names as YASA writes them, in the order of ``STAGES``.
 _YASA_STAGES = ("WAKE", "N1", "N2", "N3", "REM")
-_CENTRAL = ("C4", "C3", "CZ")
-_MASTOID = ("A1", "A2", "M1", "M2")
-_REFERENCE = ("", "REF", "LE", "AVG", "AV", "AR")
-#: Labels that say chin, then labels that say EMG and nothing about where. Any other EMG (a leg,
-#: an arm, a side) is never picked: the model would take it for a chin.
-_CHIN = re.compile(r"CHIN|SUBMENT|MENTALIS", re.IGNORECASE)
-_PLAIN_EMG = re.compile(
-    r"^(EMG[\s_]+)?EMG([\s_-]?\d)?[+-]?(\s?[-/]\s?EMG([\s_-]?\d)?[+-]?)?$", re.IGNORECASE
-)
 _OPENMP = re.compile(r"lib(g|i)?omp", re.IGNORECASE)
 
 
 def need_yasa() -> None:
     """Raise the one error a person sees when the add-on is missing or cannot start."""
-    if importlib.util.find_spec("yasa") is None:
-        old = (
-            f" It needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or later, and this copy runs on "
-            f"{sys.version_info[0]}.{sys.version_info[1]}."
-            if sys.version_info[:2] < MIN_PYTHON
-            else ""
-        )
-        raise LocalToolError(
-            "Automatic staging needs the YASA add-on, which is not installed (about 430 MB)."
-            f"{old} Install it with `{INSTALL}`, then restart the agent session.",
-            code="addon_required",
-            how_to_fix=(INSTALL, RESTART),
-        )
+    need_addon("Automatic staging")
     # YASA loads LightGBM only when it stages, and LightGBM needs a system library that its
     # package does not bring. Without this check the failure would look like a bad recording.
     try:
@@ -111,115 +91,6 @@ def need_yasa() -> None:
 def _import_lightgbm() -> None:
     with contextlib.redirect_stdout(sys.stderr):
         import lightgbm  # noqa: F401, PLC0415
-
-
-def _core(label: str) -> str:
-    """A label without its type: ``EEG C4-M1`` gives ``C4-M1``."""
-    return re.sub(r"^(EEG|EOG|EMG)[\s_:-]+", "", label.strip(), flags=re.IGNORECASE).strip()
-
-
-def _site(label: str) -> str:
-    """The recording site of a label: ``EEG C4-M1`` gives ``C4``, and so does ``M1-C4``.
-
-    A mastoid only when no scalp site is named: ``M1``, ``M1-M2``, ``A1-Ref``.
-    """
-    sites = [part.strip().upper() for part in re.split(r"[-:/|]", _core(label))]
-    scalp = [s for s in sites if s not in _MASTOID and s not in _REFERENCE]
-    return (scalp or sites)[0]
-
-
-def default_channel(edf: EdfFile, kind: str) -> tuple[int | None, str | None]:
-    """The channel used when none was named, and a note when one was passed over.
-
-    A central EEG first, never a mastoid alone; the first EOG; an EMG only when its label says
-    chin or says nothing about where it sits.
-    """
-    h = edf.header
-    typed = [
-        i
-        for i in h.signal_indices
-        if guess_type(h.labels[i]) == kind and to_microvolts(h.units[i]) is not None
-    ]
-    if kind == "eeg":
-        typed = [i for i in typed if _site(h.labels[i]) not in _MASTOID]
-        typed.sort(key=lambda i: _rank(_site(h.labels[i]), _CENTRAL))
-    elif kind == "emg":
-        chin = [i for i in typed if _CHIN.search(h.labels[i])]
-        plain = [i for i in typed if _PLAIN_EMG.match(h.labels[i].strip())]
-        if typed and not (chin or plain):
-            return None, (
-                "The EMG was left out: no channel is labelled as a chin EMG. If one is, pass it "
-                "as emg."
-            )
-        typed = chin + plain
-    fast = [i for i in typed if h.fs(i) > MIN_RATE_HZ]
-    if typed and not fast:
-        return None, (
-            f"The {kind.upper()} was left out: it is sampled at {h.fs(typed[0]):g} Hz, and YASA "
-            f"needs more than {MIN_RATE_HZ:g} Hz."
-        )
-    return (fast[0] if fast else None), None
-
-
-def _rank(site: str, order: tuple[str, ...]) -> int:
-    return order.index(site) if site in order else len(order)
-
-
-def _read_uv(edf: EdfFile, i: int) -> np.ndarray:
-    """Channel ``i`` in µV over its whole epochs."""
-    scale = to_microvolts(edf.header.units[i]) or 1.0
-    parts = [
-        edf.header.to_physical(i, blocks[i]).reshape(-1) * scale
-        for _, _, blocks in edf.iter_epoch_blocks([i], EPOCH_SEC)
-    ]
-    return np.concatenate(parts).astype(np.float64)
-
-
-def _output_path(src: str, out: object) -> str:
-    """Where to write: ``out``, or ``<name>_yasa_stages.csv`` next to the input."""
-    default = os.path.splitext(os.path.basename(src))[0] + DEFAULT_SUFFIX
-    if out is None:
-        target = os.path.join(os.path.dirname(src), default)
-    elif isinstance(out, str) and out.strip():
-        target = os.path.expanduser(out.strip())
-        if os.path.isdir(target):
-            target = os.path.join(target, default)
-    else:
-        raise LocalToolError("out must be a path to a new .csv file, or left out.")
-    name = display_name(target)
-    if not target.lower().endswith(".csv"):
-        raise LocalToolError(f"{name} must end in .csv.")
-    if os.path.lexists(target):
-        raise LocalToolError(
-            f"{name} already exists. stage_sleep never replaces a file; pass another out, or "
-            "move that file first."
-        )
-    if not os.path.isdir(os.path.dirname(os.path.abspath(target))):
-        raise LocalToolError(f"The folder for {name} does not exist. Create it first.")
-    return target
-
-
-def _write_new(target: str, text: str) -> None:
-    """Create ``target``, which must not exist. A write that fails leaves nothing behind."""
-    name = display_name(target)
-    failed = LocalToolError(
-        f"{name} could not be written. Check the free space and the folder's permissions."
-    )
-    try:
-        f = open(target, "x", encoding="utf-8", newline="\n")  # noqa: SIM115
-    except FileExistsError:
-        raise LocalToolError(f"{name} already exists. stage_sleep never replaces a file.") from None
-    except OSError:
-        raise failed from None
-    try:
-        with f:
-            f.write(text)
-    except BaseException as exc:
-        with contextlib.suppress(OSError):
-            os.unlink(target)
-        if isinstance(exc, OSError):
-            raise failed from None
-        raise
 
 
 def _metadata(age: object, sex: object) -> dict[str, int] | None:
@@ -306,7 +177,7 @@ def stage_sleep(
     """Stage an open EDF. ``chosen`` maps each kind to a channel index or ``None``."""
     h = edf.header
     meta = _metadata(age, sex)
-    target = _output_path(edf.path, out)
+    target = output_path(edf.path, out, DEFAULT_SUFFIX, "stage_sleep")
     n = edf.n_epochs(EPOCH_SEC)
     if n < MIN_EPOCHS:
         raise LocalToolError(
@@ -331,14 +202,8 @@ def stage_sleep(
     for kind, i in chosen.items():
         if i is None:
             continue
-        label = safe_label(h.labels[i], i + 1)
-        if to_microvolts(h.units[i]) is None:
-            raise LocalToolError(f"{label} is not a voltage channel (its unit is not V, mV or uV).")
-        if h.fs(i) <= MIN_RATE_HZ:
-            raise LocalToolError(
-                f"{label} is sampled at {h.fs(i):g} Hz. YASA needs more than {MIN_RATE_HZ:g} Hz."
-            )
-        x = _read_uv(edf, i)
+        label = usable_channel(edf, i)
+        x, _ = read_uv(edf, i, EPOCH_SEC)
         good = q.assess(x, h.fs(i), EPOCH_SEC, amplitude_rules=kind != "emg")
         if good["overall"] in ("flat", "railed"):
             if named[kind] or kind == "eeg":
@@ -365,7 +230,7 @@ def stage_sleep(
                 "stages there are less reliable."
             )
     eeg = chosen["eeg"]
-    if eeg is not None and _site(h.labels[eeg]) not in _CENTRAL:
+    if eeg is not None and site(h.labels[eeg]) not in CENTRAL:
         notes.append(
             "The EEG channel is not a standard central site (C4, C3 or Cz). YASA's models learned "
             "from central channels, so check the stages against a scorer first."
@@ -393,7 +258,7 @@ def stage_sleep(
         )
     confidence = proba.max(axis=1)
     scored = confidence[~dead]
-    _write_new(target, _csv(codes, proba, version, model))
+    write_new(target, _csv(codes, proba, version, model), "stage_sleep")
     return json_safe(
         {
             "recordingId": content_id(edf.path),

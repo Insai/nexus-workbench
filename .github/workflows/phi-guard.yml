@@ -51,7 +51,8 @@ jobs:
           if [ -n "$viol" ]; then
             echo "::error::tracked files violate .gitignore:"; echo "$viol"; fail=1
           fi
-          bin=$(git ls-files | found grep -iE '\.(edf|bdf|rec|pt|pth|ckpt|onnx|joblib|pkl|npz|npy|h5|hdf5|fif)$')
+          # The same list as BIN_RE in .hooks/phi-guard.sh; tests/test_git_hooks.py compares them.
+          bin=$(git ls-files | found grep -iE '\.(edf(\.gz)?|bdf(\.gz)?|vhdr|eeg|set|rec|fif|pt|pth|ckpt|onnx|joblib|pkl|npz|npy|h5|hdf5|safetensors|gguf|tflite)$')
           if [ -n "$bin" ]; then
             echo "::error::signal or model binaries are tracked (this public repo keeps none):"; echo "$bin"; fail=1
           fi

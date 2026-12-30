@@ -496,9 +496,9 @@ def cmd_propose(args: argparse.Namespace) -> int:
     sent = 0
     with cli._client() as client:
         for k, batch in enumerate(calls, start=1):
-            op = f"{args.op_id}-{k}" if args.op_id else mk.op_id_for(args.id, batch)
+            op = mk.batch_op_id(args.op_id, k) if args.op_id else mk.op_id_for(args.id, batch)
             try:
-                result = client.propose_marks(args.id, batch, op_id=op[:64])
+                result = client.propose_marks(args.id, batch, op_id=op)
             except WorkbenchError as exc:
                 if sent:
                     cli._err(
@@ -631,10 +631,11 @@ def cmd_preprocess(args: argparse.Namespace) -> int:
     from .local import api  # noqa: PLC0415
     from .local.errors import LocalToolError  # noqa: PLC0415
 
-    channels = _split_ids(args.channels) if args.channels else None
     parsed: list[str | int] | None = None
-    if channels is not None:
-        parsed = [int(c) if c.isdigit() else c for c in channels]
+    if args.channels:
+        # Commas only: a label such as "EEG C4-M1" holds a space.
+        names = [c.strip() for value in args.channels for c in value.split(",") if c.strip()]
+        parsed = [int(c) if c.isdigit() else c for c in names]
     try:
         result = api.preprocess(
             args.path,

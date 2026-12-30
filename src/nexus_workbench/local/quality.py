@@ -237,9 +237,15 @@ class ChannelQuality:
 
 
 def assess(
-    x_uv: np.ndarray, fs: float, epoch_sec: float = EPOCH_SEC, *, amplitude_rules: bool = True
+    x_uv: np.ndarray,
+    fs: float,
+    epoch_sec: float = EPOCH_SEC,
+    *,
+    amplitude_rules: bool = True,
+    at_limit: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    """Quality of a whole 1-D signal in µV held in memory (for tests and small inputs).
+    """Quality of a whole 1-D signal in µV held in memory. ``at_limit`` marks samples at the file's
+    digital minimum or maximum, when known.
 
     Returns the per-epoch classes, counts and the overall class (``None`` when the signal is
     shorter than one epoch or has no finite sample).
@@ -253,7 +259,8 @@ def assess(
         return {"overall": None, "classes": [], "counts": cq.counts()}
     cq.lo, cq.hi = float(finite.min()), float(finite.max())
     ep = np.where(np.isfinite(x[: n * spe]), x[: n * spe], 0.0).reshape(n, spe)
-    cq.add(epoch_evidence(ep, fs, cq.lo, cq.hi, amplitude_rules=amplitude_rules))
+    limit = None if at_limit is None else at_limit[: n * spe].reshape(n, spe)
+    cq.add(epoch_evidence(ep, fs, cq.lo, cq.hi, limit, amplitude_rules=amplitude_rules))
     ev = cq.parts[0]
     return {
         "overall": cq.overall(),

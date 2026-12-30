@@ -11,6 +11,7 @@ from nexus_workbench.local.edf import (
     EdfFile,
     OutSignal,
     _num,
+    _record_start,
     header_number,
     read_header,
     write_edf,
@@ -201,3 +202,49 @@ def test_a_small_negative_limit_does_not_clip(tmp_path: Path) -> None:
             assert edf.header.phys_min[0] == -limit
             y = edf.header.to_physical(0, edf.read_signal(0))
         np.testing.assert_allclose(y, x, rtol=0, atol=2 * limit / 65535)
+
+
+def _stamps(path: Path) -> list[str]:
+    """The start time each data record holds, as text."""
+    edf = EdfFile(str(path))
+    with edf:
+        i = edf.header.annotation_indices[0]
+        a, b = edf.header.offsets[i], edf.header.offsets[i + 1]
+        recs = edf.read_records(0, edf.header.n_records)
+        return [bytes(r[a:b].tobytes()).split(b"\x14")[0].decode() for r in recs]
+
+
+@pytest.mark.parametrize(
+    ("record_sec", "last"),
+    [
+        (100_000.0, "+1200000"),
+        (100_000.5, "+1200006"),
+        (123_456.5, "+1481478"),
+        (1.234567, "+14.814804"),
+        (0.0078125, "+0.09375"),
+    ],
+)
+def test_record_starts_keep_every_digit(tmp_path: Path, record_sec: float, last: str) -> None:
+    """Long records reach past 1,000,000 s in a tiny file."""
+    path = tmp_path / "long.edf"
+    signal = OutSignal("Temp", np.zeros(13), 1 / record_sec, "degC", 0, 50)
+    write_edf(path, [signal], record_sec=record_sec)
+    stamps = _stamps(path)
+    assert stamps[-1] == last
+    assert [float(s) for s in stamps] == pytest.approx(
+        [r * record_sec for r in range(13)], rel=1e-15
+    )
+    assert read_header(str(path)).record_sec == record_sec  # so the header agrees with them
+
+
+def test_record_starts_far_into_a_recording() -> None:
+    assert _record_start(1_000_001, 1.0) == "1000001"
+    assert _record_start(200_001, 0.5) == "100000.5"
+    assert _record_start(12_345_679, 0.1) == "1234567.9"
+    assert _record_start(3, 1 / 3) == "1"
+
+
+@pytest.mark.parametrize("record_sec", [1.0, 0.1, 0.25, 0.5, 2.5, 10.0, 30.0])
+def test_short_record_starts_are_written_as_before(record_sec: float) -> None:
+    for r in range(4000):  # six digits are enough for all of these
+        assert _record_start(r, record_sec) == f"{r * record_sec:g}"

@@ -1,19 +1,37 @@
 #!/bin/bash
-# Pre-push hook: refuse a push whose DESTINATION is main. Never bypass it: open a pull request.
+# Pre-push hook: refuse a push whose DESTINATION is main, and scan every commit the push would
+# publish. Never bypass it: open a pull request, or remove the finding from the commits.
 #
-# git hands this hook one line per ref on stdin: `<local ref> <local sha> <remote ref> <remote sha>`.
-# The remote ref is the destination, so that is what is tested, not the branch you are standing on.
+# The repository is public, so a pushed commit is public at once, before CI looks at it. The scan
+# is the one CI runs, .github/scripts/scan-guard.sh, commit by commit: a value added in one commit
+# and deleted in the next stays public in history.
+#
+# git runs this hook with <remote name> <remote url>, and hands it one line per ref on stdin:
+# `<local ref> <local sha> <remote ref> <remote sha>`. The remote ref is the destination, so that
+# is what is tested, not the branch you are standing on.
+#
+# If you change this file, add its new id to .hooks/installed-ids (see .hooks/install.sh).
 
 set -uo pipefail
 
 protected="refs/heads/main"
-blocked=""
+url="${2:-}"
 
-while read -r _local_ref _local_sha remote_ref _remote_sha; do
+refuse() {
+    echo "" >&2
+    echo "🚫 pre-push: $1" >&2
+    echo "   Nothing was pushed." >&2
+    echo "" >&2
+    exit 1
+}
+
+blocked=""
+heads=()
+while read -r _local_ref local_sha remote_ref _remote_sha; do
     [ -z "${remote_ref:-}" ] && continue
-    if [ "$remote_ref" = "$protected" ]; then
-        blocked="$remote_ref"
-    fi
+    [ "$remote_ref" = "$protected" ] && blocked="$remote_ref"
+    # An all-zero local id deletes the remote ref: it publishes nothing.
+    case "$local_sha" in *[!0]*) heads+=("$local_sha") ;; esac
 done
 
 if [ -n "$blocked" ]; then
@@ -22,5 +40,68 @@ if [ -n "$blocked" ]; then
     echo ""
     exit 1
 fi
+
+[ ${#heads[@]} -eq 0 ] && exit 0
+
+# What does the remote already have? Ask the remote itself. The remote-tracking branches cannot
+# answer: a push to a plain URL has none, and with a separate push URL they describe another
+# repository. Tips that are not in this clone are left out, which can only widen the scan.
+[ -n "$url" ] || refuse "git gave no remote URL, so the commits to scan are unknown."
+tips="$(git ls-remote -- "$url" </dev/null)" \
+    || refuse "could not list what the remote already has, so the commits to scan are unknown."
+known="$(printf '%s\n' "$tips" | awk 'NF { print $1 }' | sort -u \
+    | git cat-file --batch-check='%(objectname) %(objecttype)' \
+    | awk '$2 == "commit" { print "^" $1 }')" \
+    || refuse "could not read what the remote already has, so the commits to scan are unknown."
+
+root="$(git rev-parse --show-toplevel)" || refuse "not inside a work tree, so nothing can be scanned."
+synced=0
+
+for pushed in "${heads[@]}"; do
+    head="$(git rev-parse -q --verify "$pushed^{commit}")" \
+        || refuse "$pushed is not a commit, so it cannot be scanned."
+
+    # The commits the remote lacks, and (marked `-`) the commits they grow from that it has.
+    walk="$(printf '%s\n' "$head" "$known" | sed '/^$/d' | git rev-list --boundary --stdin)" \
+        || refuse "could not list the new commits of $head, so nothing was scanned."
+    new=0
+    base=""
+    fewest=""
+    for c in $walk; do
+        case "$c" in
+            -*)
+                # Every new commit is in <boundary>..<head>, whichever boundary is taken. Take the
+                # one that adds the fewest commits the remote already has.
+                n="$(git rev-list --count "${c#-}..$head")" \
+                    || refuse "could not count the new commits of $head, so nothing was scanned."
+                if [ -z "$fewest" ] || [ "$n" -lt "$fewest" ]; then
+                    base="${c#-}"
+                    fewest="$n"
+                fi
+                ;;
+            *) new=$((new + 1)) ;;
+        esac
+    done
+
+    # A tag or a branch on a commit the remote already has publishes no commit.
+    [ "$new" -eq 0 ] && continue
+    [ -n "$base" ] || refuse "found no commit that both $head and the remote have, so the commits to scan are unknown.
+   Fetch from the remote you are pushing to, then push again."
+
+    if [ "$synced" = 0 ]; then
+        # Hooks are shared by every worktree of a clone, so the branch may predate the scan.
+        if [ ! -f "$root/.hooks/phi-guard.sh" ] || [ ! -f "$root/.github/scripts/scan-guard.sh" ]; then
+            refuse "this branch has no guard scripts (it predates them). Rebase onto origin/main, then push."
+        fi
+        bash "$root/.hooks/phi-guard.sh" --check-sync </dev/null >/dev/null \
+            || refuse "the guard could not be checked against its pin, so nothing was scanned."
+        synced=1
+    fi
+    if ! log="$(bash "$root/.github/scripts/scan-guard.sh" "$base" "$head" </dev/null 2>&1)"; then
+        printf '%s\n' "$log" >&2
+        refuse "the scan of $base..$head did not pass (see above).
+   Deleting the value in a new commit is not enough: take it out of the commit that added it."
+    fi
+done
 
 exit 0

@@ -218,3 +218,16 @@ def op_id_for(recording_id: str, marks: list[dict[str, Any]], prefix: str = "aut
         json.dumps([recording_id, marks], sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     return f"{prefix}-{digest[:40]}"[:64]
+
+
+def batch_op_id(op_id: str, number: int) -> str:
+    """The opId of call ``number`` (from 1) when the user chose ``op_id``: ``<op_id>-<number>``.
+
+    Past 64 characters the first call keeps the cut-off form, which always worked for it. Later
+    calls shorten ``op_id`` instead and add a digest of it, so every call has its own id.
+    """
+    full = f"{op_id}-{number}"
+    if len(full) <= 64 or number == 1:
+        return full[:64]
+    tail = f"-{hashlib.sha256(op_id.encode()).hexdigest()[:16]}-{number}"
+    return op_id[: 64 - len(tail)] + tail

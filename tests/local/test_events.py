@@ -45,6 +45,43 @@ def test_identical_events_match_when_duration_equals_min_overlap() -> None:
         assert s.matched == 2153 and s.missed == 0 and s.extra == 0
 
 
+@pytest.mark.parametrize("first_onset", [0.0, 28_000.0, 1_700_000_000.0])
+@pytest.mark.parametrize("computed", [False, True])
+def test_a_list_matches_itself_at_every_min_overlap_up_to_its_shortest_event(
+    computed: bool, first_onset: float
+) -> None:
+    """Durations as typed, and as a file with onset and end gives them (end minus onset). The
+    last start is a time in seconds since 1970, where float rounding is far coarser."""
+    rng = random.Random(1)  # noqa: S311 (test data, not security)
+    for tenths in range(1, 31):
+        shortest = tenths / 10
+        events = []
+        for k in range(200):
+            onset = round(first_onset + 10 * k + rng.uniform(0, 5), 2)
+            duration = shortest if k % 2 else round(shortest + rng.uniform(0, 1), 2)
+            if computed:
+                duration = round(onset + duration, 2) - onset
+            events.append((onset, duration))
+        for min_overlap in (shortest, shortest / 2, 0.0):
+            assert score_events(events, events, min_overlap_sec=min_overlap).f1 == 1.0
+
+
+def test_events_clearly_shorter_than_min_overlap_still_do_not_match() -> None:
+    for onset in (0.0, 28_000.0, 1_700_000_000.0):
+        short, long = [(onset, 0.299)], [(onset - 1, 3.0)]
+        assert match_events(short, short, min_overlap_sec=0.3).pairs == []
+        assert match_events(short, long, min_overlap_sec=0.3).pairs == []
+        assert match_events(long, short, min_overlap_sec=0.3).pairs == []
+
+
+def test_compare_events_scores_a_file_of_onsets_and_ends_against_itself(tmp_path: Path) -> None:
+    path = tmp_path / "events.csv"
+    rows = [f"{3 * k + k / 100:.2f},{3 * k + k / 100 + 0.7:.2f}" for k in range(200)]
+    path.write_text("\n".join(["onset,end", *rows]) + "\n")
+    result = api.compare_events(str(path), str(path), min_overlap=0.7, n_shuffles=0)
+    assert result["f1"] == 1.0
+
+
 def test_scores_hand_computed() -> None:
     # 2 of 3 candidates match, both references found: precision 2/3, recall 1,
     # F1 = 2 * (2/3) * 1 / (2/3 + 1) = 0.8, one extra in 8 h = 0.125 per hour.

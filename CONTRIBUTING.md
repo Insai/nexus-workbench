@@ -20,7 +20,7 @@ Then install the git hooks once:
 .hooks/install.sh
 ```
 
-This repository is public, so a pushed branch is public at once. The pre-commit hook blocks recordings and other signal files, personal data, and secrets before they reach a commit. CI runs the same guard and a gitleaks scan on every pull request. If the hook blocks you, change the file. Do not skip the hook.
+This repository is public, so a pushed branch is public at once. The pre-commit hook blocks recordings and other signal files, personal data, and secrets before they reach a commit. The pre-push hook refuses a push to `main` and runs the same guard on every commit you are about to push, including values you have since deleted. The installer never replaces a hook that is not its own: it stops and tells you which file is in the way. CI runs the same guard and a gitleaks scan on every pull request. If a hook blocks you, change the file, and take the value out of the commit that added it. Do not skip the hooks.
 
 ## Check your change
 
@@ -109,7 +109,8 @@ server. Restart the agent session to pick it up. To go back to the released vers
 - **Writes are scoped and reviewed.** A tool changes Workbench only with a write scope the
   person chose, and its result is a proposal members review or exactly what the person
   could do from the page (contract section 7). Read tools stay read-only. A local tool
-  never changes an existing file; `preprocess` writes only a new one.
+  never changes an existing file; `preprocess`, `stage_sleep`, `detect_spindles` and
+  `detect_slow_waves` write only a new one.
 - **Privacy.** No tool returns names, paths, EDF header identity fields or raw samples.
   Keep the rules in the README's Privacy section true.
 - **Plain language.** Short sentences. Say what happened and what to do next. No hype

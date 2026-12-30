@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -446,6 +447,69 @@ def test_failure_text_falls_back_to_stdout_and_says_when_not_started() -> None:
     )
     assert setup_cmd._failure_text(_done()) == "exit code 1"
     assert setup_cmd._failure_text(None) == "it could not be started"
+
+
+def _fail_on(
+    monkeypatch: pytest.MonkeyPatch, words: tuple[str, ...], error: type[Exception]
+) -> None:
+    """Commands holding ``words`` time out or cannot start; the others run."""
+    real = subprocess.run
+
+    def fake(argv: list[str], **kw: Any) -> Any:
+        if words == tuple(argv[1 : 1 + len(words)]):
+            raise error(argv, kw["timeout"]) if error is subprocess.TimeoutExpired else error()
+        return real(argv, **kw)
+
+    monkeypatch.setattr(setup_cmd.subprocess, "run", fake)
+
+
+@pytest.mark.parametrize(
+    ("error", "why"),
+    [
+        (subprocess.TimeoutExpired, "did not finish within 300 seconds"),
+        (PermissionError, "could not be started"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("agent", "words"),
+    [
+        ("claude", ("tool", "install")),  # uv
+        ("claude", ("mcp", "add")),
+        ("claude", ("mcp", "remove")),
+        ("codex", ("mcp", "add")),
+    ],
+)
+def test_a_command_that_never_ran_makes_setup_fail(
+    env: Env,
+    monkeypatch: pytest.MonkeyPatch,
+    agent: str,
+    words: tuple[str, ...],
+    error: type[Exception],
+    why: str,
+) -> None:
+    env.add("uv", FAKE_UV)
+    env.add("claude", FAKE_CLAUDE)
+    env.add("codex", FAKE_CODEX)
+    prefix = str(env.uv_cache / "archive-v0" / "abc123") if words[0] == "tool" else None
+    if words == ("mcp", "remove"):  # only run when an older entry is there
+        config = setup_cmd.claude_config_file()
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"mcpServers": {"nexus": {"command": "/old"}}}))
+    if words[0] == "tool":  # an earlier install is there, so only the exit code can tell
+        env.uv_bin.mkdir()
+        (env.uv_bin / "nexus-workbench").write_text("old")
+    _fail_on(monkeypatch, words, error)
+
+    code, out, err = run(agent=agent, prefix=prefix, dry_run=True)
+    assert code == 0, err
+    assert " ".join(words) in out
+
+    code, out, err = run(agent=agent, prefix=prefix)
+    assert code == 1
+    program = "uv" if words[0] == "tool" else agent
+    assert f"{env.bin / program} {' '.join(words)}" in err
+    assert why in err
+    assert "registered (user scope)" not in out
 
 
 def test_uses_uv_from_env_var(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:

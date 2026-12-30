@@ -13,6 +13,7 @@ from mcp import Client
 
 from nexus_workbench import client as c
 from nexus_workbench import mcp_errors, mcp_server
+from nexus_workbench.install import UPGRADE
 from tests.fake_api import API_BASE, FakeAPI, make_token, sample_data
 
 WORKSPACE_TOOLS = {"whoami", "list_projects", "list_recordings", "get_recording"}
@@ -29,7 +30,7 @@ LOCAL_TOOLS = {
     "compare_events",
     "sleep_statistics",
 }
-LOCAL_ALL = LOCAL_TOOLS | {"preprocess", "stage_sleep"}
+LOCAL_ALL = LOCAL_TOOLS | {"preprocess", "stage_sleep", "detect_spindles", "detect_slow_waves"}
 #: What a server lists when the token's scopes are not known (signed out, NEXUS_TOKEN).
 BASE_TOOLS = READ_TOOLS | LOCAL_ALL
 ALL_TOOLS = BASE_TOOLS | DETAIL_TOOLS | WRITE_TOOLS
@@ -83,7 +84,7 @@ def test_lists_tools_with_annotations_and_schemas(api: FakeAPI) -> None:
     tools, instructions, info = run(go)
     by_name = {t.name: t for t in tools.tools}
     assert set(by_name) == BASE_TOOLS
-    assert len(tools.tools) == 16
+    assert len(tools.tools) == 18
     assert info.name == "nexus"
     assert "Every listed workspace tool is read-only" in instructions
     assert "nexus-workbench login" in instructions
@@ -91,7 +92,7 @@ def test_lists_tools_with_annotations_and_schemas(api: FakeAPI) -> None:
     for tool in tools.tools:
         ann = tool.annotations
         assert ann is not None
-        assert ann.read_only_hint is (tool.name not in {"preprocess", "stage_sleep"})
+        assert ann.read_only_hint is (tool.name in READ_TOOLS | LOCAL_TOOLS)
         assert ann.destructive_hint is False
         assert ann.idempotent_hint is True
         open_world = tool.name in READ_TOOLS | {"compare_hypnograms", "compare_events"}
@@ -253,7 +254,7 @@ def test_server_value_the_model_rejects_blames_the_version(api: FakeAPI) -> None
         text = text_of(result)
         assert text == mcp_server.SERVER_NOT_UNDERSTOOD
         assert "an answer this version does not understand" in text  # as the skill says
-        assert "uv tool install nexus-workbench@latest" in text
+        assert UPGRADE in text
         assert "input schema" not in text
         assert "false" not in text.lower() and "recordings" not in text
 

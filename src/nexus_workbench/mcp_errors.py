@@ -41,6 +41,8 @@ LOCAL_TOOLS: tuple[str, ...] = (
     "compute_band_power",
     "compare_hypnograms",
     "compare_events",
+    "detect_slow_waves",
+    "detect_spindles",
     "preprocess",
     "sleep_statistics",
     "stage_sleep",

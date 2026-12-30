@@ -8,11 +8,13 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
-from nexus_workbench import auth, cli, tables
+from nexus_workbench import auth, cli, marks, tables
 from nexus_workbench import client as c
 from nexus_workbench import scopes as sc
+from nexus_workbench.local.edf import OutSignal, write_edf
 from nexus_workbench.local.sample import make_sample_night
 from tests.fake_api import API_BASE, ME, OTHER, FakeAPI, sample_data_v11
 
@@ -335,6 +337,34 @@ def test_propose_sends_in_batches_and_a_rerun_writes_nothing_twice(
     assert sum(len(v) for v in api.agent_rows.values()) == 1200
 
 
+@pytest.mark.parametrize("length", [5, 61, 62, 63, 64])
+def test_propose_gives_every_call_its_own_op_id(
+    api: FakeAPI, tmp_path: Path, capsys, length: int
+) -> None:
+    sign_in(api)
+    argv = ["propose", "e_1", str(marks_csv(tmp_path, rows=1200)), "--op-id", "k" * length]
+    assert cli.main(argv) == 0
+    assert cli.main(argv) == 0  # a retry
+    sent = [r["opId"] for r in requests(api) if r["action"] == "propose_marks"]
+    assert len(sent) == 6 and sent[:3] == sent[3:]
+    assert len(set(sent[:3])) == 3
+    assert sum(len(v) for v in api.agent_rows.values()) == 1200
+
+
+def test_batch_op_ids_are_unique_valid_and_stable() -> None:
+    for length in range(1, 65):
+        op = "k" * length
+        ids = [marks.batch_op_id(op, k) for k in range(1, 121)]
+        assert len(set(ids)) == 120
+        assert all(marks.OP_ID.match(i) for i in ids)
+        assert ids[0] == f"{op}-1"[:64]  # the first call's id always worked, so it stays
+        for k in range(2, 121):
+            if len(f"{op}-{k}") <= 64:
+                assert ids[k - 1] == f"{op}-{k}"
+    # Long ids that differ only at the end stay apart.
+    assert marks.batch_op_id("k" * 63 + "a", 2) != marks.batch_op_id("k" * 63 + "b", 2)
+
+
 def test_propose_bad_file_has_a_code(api: FakeAPI, tmp_path: Path, capsys) -> None:
     bad = tmp_path / "bad.csv"
     bad.write_text("kind,t0,t1\nspindle,10,5\n")
@@ -478,6 +508,23 @@ def test_documented_sample_then_preprocess_works(
     rows = [line.split() for line in out.splitlines() if line[:1].isdigit()]
     assert [row[1] for row in rows] == ["C3-M2", "C4-M1", "E1-M2", "Chin1-Chin2"]
     assert [row[-1] for row in rows] == ["0"] * 4  # filtering never clips
+
+
+def test_preprocess_channels_may_hold_spaces(tmp_path: Path, capsys) -> None:
+    source = tmp_path / "n.edf"
+    labels = ["EEG C3-M2", "EEG C4-M1", "EOG1"]
+    write_edf(source, [OutSignal(lab, np.zeros(1000), 100, "uV", -500, 500) for lab in labels])
+
+    def chosen(name: str, *channels: str) -> list[int]:
+        argv = ["preprocess", str(source), "--out", str(tmp_path / name), "--json"]
+        for value in channels:
+            argv += ["--channels", value]
+        assert cli.main(argv) == 0
+        return [ch["index"] for ch in json.loads(capsys.readouterr().out)["channels"]]
+
+    assert chosen("a.edf", "EEG C4-M1,EOG1") == [2, 3]
+    assert chosen("b.edf", " EEG C4-M1 , 3,") == [2, 3]
+    assert chosen("c.edf", "EEG C4-M1", "1") == [2, 1]
 
 
 # -- tables and help ---------------------------------------------------------------------------

@@ -4,7 +4,49 @@ All notable changes to this package are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.5.0] - unreleased
+## [0.5.0] - 2026-12-27
+
+### Added
+
+- `detect_spindles`: finds sleep spindles on one EEG channel of a local EDF with YASA and writes
+  a new event file that `compare_events` reads as it is. With a hypnogram it searches N1, N2 and
+  N3 only and counts per stage. Flat and railed epochs are left out, and a channel that cannot be
+  searched is an error, never 0 spindles. It needs the YASA add-on, but not OpenMP.
+- `detect_slow_waves`: the same for slow waves, in N2 and N3 when there is a hypnogram, with
+  YASA's trough, peak, peak to peak, slope and frequency. YASA's amplitude limits are fixed in
+  µV, so the count depends on the channel, its reference and its scale. A note says when a label
+  such as `M1-C4` turns the polarity around.
+- The `sleep-events` skill, for both: what to check first, how to read the result, and what a
+  count does not prove.
+- The `sleep-staging` skill says what to do when the installed version is too old to have its
+  tools.
+
+### Fixed
+
+- `stage_sleep` could pick a channel labelled `REF-A1` or `AVG-M2` when there was no central EEG.
+  A label that names a mastoid and no scalp site is now never the default EEG. One that names no
+  mastoid, such as `EEG REF` or `EEG AVG`, can still be picked. Of two channels at one site, such
+  as `M1-C4` and `C4-M1`, the default is the one that names the scalp site first.
+- `compare_events` with `min_overlap` could drop events exactly that long, because their length,
+  computed as end minus onset, rounded to a hair below it. A file compared with itself could then
+  score far below 1. If you set `min_overlap` to about the length of your shortest events, run the
+  comparison again. The default, 0, was not affected.
+- `preprocess` refuses a `low_hz` at or above half of `resample_hz`. It wrote a file with almost
+  no signal left.
+- `preprocess` writes through the file it created and never opens it by name again, so another
+  program cannot swap the file in between.
+- `preprocess` wrote the start time of a data record with 6 digits, so starts were wrong from
+  1,000,000 s, or earlier with fractional record lengths. A record length keeps every digit its
+  header field can hold, too.
+- `preprocess --channels` splits at commas only, so a label with a space, such as `EEG C4-M1`,
+  can be chosen by name. Channels separated only by spaces need commas now.
+- `setup` fails and names the command when `uv`, `claude` or `codex` cannot start or does not
+  finish in time. It reported success.
+- `propose --op-id` with a long id gave several calls the same retry key, so only the first
+  went through. Each call now has its own.
+- Signing in with the token saved to the file removes an older token from the system keyring.
+  When that fails, sign-in still works and says the old token may remain, and `logout` tries
+  again.
 
 ## [0.4.1] - 2026-12-23
 

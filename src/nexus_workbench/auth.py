@@ -218,13 +218,18 @@ def _keyring_get(api_base: str) -> str | None:
         return None
 
 
-def _keyring_delete(api_base: str) -> None:
+def _keyring_delete(api_base: str) -> bool:
+    """Remove the token from the keyring. True when it is gone, also if it was never there."""
     try:
         import keyring  # noqa: PLC0415
 
-        keyring.delete_password(KEYRING_SERVICE, api_base)
+        try:
+            keyring.delete_password(KEYRING_SERVICE, api_base)
+        except Exception:  # noqa: BLE001 - keyring also raises when there is no such entry
+            return keyring.get_password(KEYRING_SERVICE, api_base) is None
     except Exception:  # noqa: BLE001
-        _notice("The token could not be removed from the system keyring.")
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -273,9 +278,14 @@ def save_token(
 
     ``scopes`` are saved beside the token when known, so commands and the MCP server can tell
     what it may do without a call.
+
+    A token that goes to the file replaces one an earlier sign-in left in the keyring. When
+    that one cannot be removed, the record says so (``keyringOld``) and the next sign-in or
+    sign-out tries again.
     """
     validate_token(token)
     store = _read_store(path)
+    old = store.get(api_base)
     record: dict[str, Any] = {
         "tokenId": token_id_value or token_id(token),
         "workspaceId": workspace_id,
@@ -291,8 +301,22 @@ def save_token(
         where = "keyring"
     else:
         record["token"] = token
+        if isinstance(old, dict) and (old.get("keyring") or old.get("keyringOld")):
+            record["keyringOld"] = True
     store[api_base] = record
     _write_store(store, path)
+    if record.get("keyringOld"):
+        # After the new token is saved, so a failed save never loses the only sign-in.
+        if _keyring_delete(api_base):
+            del record["keyringOld"]
+            with contextlib.suppress(OSError):  # signed in either way
+                _write_store(store, path)
+        else:
+            _notice(
+                "The old token could not be removed from the system keyring, so it may still be "
+                "there. `nexus-workbench logout` tries again. To stop it working, revoke it in "
+                'Workbench: account menu, then "Connect an agent".'
+            )
     return where
 
 
@@ -369,7 +393,8 @@ def delete_token(api_base: str, *, path: Path | None = None) -> bool:
     record = store.pop(api_base, None)
     if record is None:
         return False
-    if isinstance(record, dict) and record.get("keyring"):
-        _keyring_delete(api_base)
+    in_keyring = isinstance(record, dict) and (record.get("keyring") or record.get("keyringOld"))
+    if in_keyring and not _keyring_delete(api_base):
+        _notice("The token could not be removed from the system keyring.")
     _write_store(store, path)
     return True

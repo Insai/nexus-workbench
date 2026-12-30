@@ -44,6 +44,11 @@ sleep times. A machine's stages are a starting point for a scorer, not a replace
 | `confidence.lowEpochs` | Epochs whose most likely stage has a probability below `lowThreshold`. A scorer should look at these first. |
 | `notes` | Limits that apply to this recording. Pass them on. |
 
+If the other local tools are there but `stage_sleep` and `sleep_statistics` are not, the
+installed nexus-workbench is older than 0.4.0. Say so, give the update, which brings the YASA
+add-on too, and stop: `uv tool install --python 3.12 "nexus-workbench[yasa]@latest"`, then
+restart the agent session.
+
 ## Sleep statistics
 
 1. Call `sleep_statistics` with the hypnogram's `path`. Ask for lights off and lights on when
@@ -75,7 +80,7 @@ Give the short answer by default: the result, the one caveat that matters most, 
 step.
 
 ```
-Machine staging (YASA <version>): <total sleep> asleep, <N1/N2/N3/R minutes>. Saved as <output>.
+Machine staging (YASA <version>, model <model>): <total sleep> asleep, <N1/N2/N3/R minutes>. Saved as <output>.
 Caveat: <the note that matters most, or: not checked against a scorer>.
 Next: <one step, for example review the <lowEpochs> low-confidence epochs>.
 ```
