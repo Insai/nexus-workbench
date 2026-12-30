@@ -501,11 +501,11 @@ and the server uppercase the input and drop spaces and hyphens.
 ## 6. Local tools (no account, no network)
 
 These run on files on the user's own machine. Their exact inputs and outputs
-are in `docs/tools.md`. There are eight. Names are fixed:
+are in `docs/tools.md`. There are ten. Names are fixed:
 
 `inspect_edf`, `check_signal_quality`, `compute_band_power`,
 `compare_hypnograms`, `compare_events`, `sleep_statistics`, `stage_sleep`,
-`preprocess`.
+`detect_spindles`, `detect_slow_waves`, `preprocess`.
 
 Rules for all of them:
 
@@ -515,10 +515,11 @@ Rules for all of them:
 - A file is named in results by an opaque id derived from its content, never
   by its path or file name.
 - Results are summaries and counts. No tool returns raw signal samples.
-- Six only read. `preprocess` writes one new EDF file and `stage_sleep` one new
-  hypnogram; neither changes its input or any file that exists.
-- `stage_sleep` needs the `yasa` extra. Without it the tool is still listed and
-  answers `addon_required`.
+- Six only read. `preprocess` writes one new EDF file, `stage_sleep` one new
+  hypnogram, and `detect_spindles` and `detect_slow_waves` one new event file;
+  none changes its input or any file that exists.
+- `stage_sleep`, `detect_spindles` and `detect_slow_waves` need the `yasa` extra.
+  Without it they are still listed and answer `addon_required`.
 - `compare_hypnograms` and `compare_events` may take one side from the
   workspace (`get_stages`, `get_events`); then they need a sign-in with the
   `detail` scope. Every other local tool needs no account and no network.
@@ -877,7 +878,9 @@ Arguments: `id` (required), `kind` (optional, one kind name), `cursor`
 ```
 
 - Machine events of the recording's analysis. `kinds` lists the kinds the
-  analysis produced (the keys of `eventCounts` in version 1), sorted.
+  analysis produced (the keys of `eventCounts` in version 1), sorted. A kind
+  that ends in `_estimate` is an estimate: do not compare it between
+  recordings.
 - An event: `onsetSec` from the recording start and `durationSec`, both
   seconds to three decimals; `kind`; `channel`, the 1-based position of the
   channel in `channels.labels` of `get_recording`, left out when the event's

@@ -23,7 +23,10 @@ import math
 import os
 import re
 from collections.abc import Iterator, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
+from decimal import Decimal
+from typing import BinaryIO
 
 import numpy as np
 
@@ -433,8 +436,16 @@ def _tal(onset: float, duration: float, text: str) -> bytes:
     return (on + du + "\x14" + clean + "\x14\x00").encode("utf-8")
 
 
+def _record_start(record: int, record_sec: float) -> str:
+    """When data record ``record`` starts, in seconds, as plain decimal text.
+
+    Decimal arithmetic, so late starts and fractional record lengths keep every digit.
+    """
+    return f"{record * Decimal(repr(float(record_sec))):.10f}".rstrip("0").rstrip(".")
+
+
 def write_edf(
-    path: str | os.PathLike[str],
+    path: str | os.PathLike[str] | BinaryIO,
     signals: Sequence[OutSignal],
     annotations: Sequence[tuple[float, float, str]] = (),
     *,
@@ -446,6 +457,8 @@ def write_edf(
     start_time: str = "00.00.00",
 ) -> None:
     """Write an EDF+C file (or plain EDF with ``edf_plus=False``).
+
+    ``path`` may also be a file open for writing in binary, which is left open.
 
     Every signal must have a whole number of samples per record. With ``edf_plus=False``,
     ``annotations`` must be empty.
@@ -478,7 +491,7 @@ def write_edf(
     stamps: list[bytes] = []
     if edf_plus:
         events = [_tal(on, du, txt) for on, du, txt in sorted(annotations)]
-        stamps = [f"+{r * record_sec:g}\x14\x14\x00".encode() for r in range(n_rec)]
+        stamps = [f"+{_record_start(r, record_sec)}\x14\x14\x00".encode() for r in range(n_rec)]
         need = max(len(x) for x in stamps)
         budget = max(32, need + max((len(e) for e in events), default=0))
         budget += budget % 2
@@ -500,7 +513,7 @@ def write_edf(
     hdr.write(_pad(str(256 * (ns + 1)), 8))
     hdr.write(_pad("EDF+C" if edf_plus else "", 44))
     hdr.write(_pad(str(n_rec), 8))
-    hdr.write(_pad(f"{record_sec:g}", 8))
+    hdr.write(_pad(_num(record_sec), 8))
     hdr.write(_pad(str(ns), 4))
     ann = [(ANNOT_LABEL, "", -1.0, 1.0, -32768, 32767, budget // 2)] if edf_plus else []
     cols = [
@@ -545,6 +558,6 @@ def write_edf(
             ab[r, : len(a)] = np.frombuffer(a, np.uint8)
         blocks.append(ab.view("<i2"))
     data = np.ascontiguousarray(np.hstack(blocks))
-    with open(path, "wb") as f:
+    with open(path, "wb") if isinstance(path, (str, os.PathLike)) else nullcontext(path) as f:
         f.write(head)
         f.write(data.tobytes())

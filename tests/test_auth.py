@@ -256,6 +256,81 @@ def test_keyring_error_falls_back_to_file(
     assert auth.load_token(API).token == token
 
 
+def _saved() -> dict[str, object]:
+    return json.loads(auth.credentials_path().read_text())[API]
+
+
+def test_a_file_sign_in_removes_the_old_token_from_the_keyring(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeKeyring()
+    monkeypatch.setitem(sys.modules, "keyring", fake)
+    auth.save_token(API, make_token(), use_keyring=True)
+    auth.save_token(OTHER, make_token(), use_keyring=True)
+    new = make_token()
+    assert auth.save_token(API, new) == "file"
+    assert list(fake.store) == [(auth.KEYRING_SERVICE, OTHER)]  # the other server's stays
+    assert auth.load_token(API).token == new
+    assert "keyringOld" not in _saved()
+    assert capsys.readouterr().err == ""
+
+
+def test_an_unreachable_keyring_does_not_stop_a_file_sign_in(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = FakeKeyring()
+    monkeypatch.setitem(sys.modules, "keyring", fake)
+    old, new = make_token(), make_token()
+    auth.save_token(API, old, use_keyring=True)
+    monkeypatch.setitem(sys.modules, "keyring", None)  # import raises ImportError
+    assert auth.save_token(API, new) == "file"
+    err = capsys.readouterr().err
+    assert "old token" in err and "may still be there" in err
+    assert old not in err and new not in err
+    assert auth.load_token(API).token == new
+    # The keyring is back: signing out removes what was left there.
+    monkeypatch.setitem(sys.modules, "keyring", fake)
+    assert auth.delete_token(API) is True
+    assert fake.store == {}
+
+
+def test_the_next_sign_in_tries_the_keyring_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeKeyring()
+    monkeypatch.setitem(sys.modules, "keyring", fake)
+    auth.save_token(API, make_token(), use_keyring=True)
+    monkeypatch.setitem(sys.modules, "keyring", None)
+    auth.save_token(API, make_token())
+    monkeypatch.setitem(sys.modules, "keyring", fake)
+    auth.save_token(API, make_token())
+    assert fake.store == {} and "keyringOld" not in _saved()
+
+
+def test_a_token_already_gone_from_the_keyring_is_no_warning(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class Strict(FakeKeyring):  # the real keyring raises when there is nothing to delete
+        def delete_password(self, service: str, user: str) -> None:
+            del self.store[(service, user)]
+
+    fake = Strict()
+    monkeypatch.setitem(sys.modules, "keyring", fake)
+    auth.save_token(API, make_token(), use_keyring=True)
+    fake.store.clear()
+    auth.save_token(API, make_token())
+    assert capsys.readouterr().err == "" and "keyringOld" not in _saved()
+
+
+def test_a_file_only_sign_in_never_touches_the_keyring(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Untouchable:
+        def __getattr__(self, name: str) -> object:
+            pytest.fail(f"keyring.{name} was used")
+
+    monkeypatch.setitem(sys.modules, "keyring", Untouchable())
+    auth.save_token(API, make_token())
+    auth.save_token(API, make_token())
+    auth.delete_token(API)
+
+
 def test_keyring_not_installed_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "keyring", None)  # import raises ImportError
     assert auth.save_token(API, make_token(), use_keyring=True) == "file"

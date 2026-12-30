@@ -10,8 +10,8 @@ For research use only. Not for clinical decision-making.
 `compare_events` matches candidate events to reference events one to one and scores the
 match. It also gives a shuffled null: the F1 that events with the same count and
 durations reach at unrelated times. A detector result means something only against that
-null. This package has no detector; the candidate events come from the researcher's own
-detector, another scorer, or a Workbench recording's machine events.
+null. The candidate events come from the researcher's own detector, `detect_spindles`,
+`detect_slow_waves`, another scorer, or a Workbench recording's machine events.
 
 ## Handling rules
 

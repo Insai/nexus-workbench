@@ -68,18 +68,33 @@ class Runner:
     def query(self, argv: list[str]) -> subprocess.CompletedProcess[str] | None:
         """A read-only command. Runs even in a dry run. Returns None if it cannot start."""
         try:
-            return subprocess.run(  # noqa: S603 - argv is built here, never from a shell string
-                argv, capture_output=True, text=True, timeout=COMMAND_TIMEOUT, check=False
-            )
+            return self._run(argv)
         except (OSError, subprocess.SubprocessError):
             return None
 
     def change(self, argv: list[str]) -> subprocess.CompletedProcess[str] | None:
-        """A command that changes something. Printed, not run, in a dry run."""
+        """A command that changes something. Printed, not run, in a dry run.
+
+        Returns None only in a dry run. Raises SetupError when the command cannot start or
+        does not finish in time.
+        """
         if self.dry_run:
             print(f"  would run: {shlex.join(argv)}", file=self.out)
             return None
-        return self.query(argv)
+        try:
+            return self._run(argv)
+        except subprocess.TimeoutExpired:
+            why = f"did not finish within {COMMAND_TIMEOUT} seconds"
+        except (OSError, subprocess.SubprocessError):
+            why = "could not be started"
+        raise SetupError(
+            f"`{shlex.join(argv)}` {why}. Run it yourself to see why, then run setup again."
+        )
+
+    def _run(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 - argv is built here, never from a shell string
+            argv, capture_output=True, text=True, timeout=COMMAND_TIMEOUT, check=False
+        )
 
     def say(self, text: str) -> None:
         print(text, file=self.out)

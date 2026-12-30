@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
 from typing import Any
@@ -49,7 +50,7 @@ def test_local_tools_are_listed_closed_world_with_schemas() -> None:
             return await client.list_tools()
 
     tools = {t.name: t for t in anyio.run(go).tools}
-    assert len(tools) == 16
+    assert len(tools) == 18
     for name in LOCAL_TOOLS:
         tool = tools[name]
         # The comparisons can take one side from the workspace, so they may reach Workbench.
@@ -76,7 +77,7 @@ def test_local_tools_are_listed_closed_world_with_schemas() -> None:
         "recording_id",
     }
     assert "required" not in tools["compare_events"].input_schema  # a side may be the workspace
-    for name in ("preprocess", "stage_sleep"):
+    for name in ("preprocess", "stage_sleep", "detect_spindles", "detect_slow_waves"):
         writer = tools[name]
         assert writer.annotations.read_only_hint is False
         assert writer.annotations.destructive_hint is False
@@ -349,7 +350,7 @@ def test_stage_sleep_through_the_server(
     """The result fits its schema, and a missing add-on names the command that fixes it."""
     import numpy as np  # noqa: PLC0415
 
-    from nexus_workbench.local import autostage  # noqa: PLC0415
+    from nexus_workbench.local import addon, autostage  # noqa: PLC0415
 
     def call(out: Path) -> Any:
         async def go() -> Any:
@@ -360,15 +361,15 @@ def test_stage_sleep_through_the_server(
 
         return anyio.run(go)
 
-    find = autostage.importlib.util.find_spec
+    find = importlib.util.find_spec
     monkeypatch.setattr(
-        autostage.importlib.util, "find_spec", lambda n, *a: None if n == "yasa" else find(n, *a)
+        importlib.util, "find_spec", lambda n, *a: None if n == "yasa" else find(n, *a)
     )
     missing = call(tmp_path / "a.csv")
     assert missing.is_error is True
     error = json.loads(missing.content[1].text)
     assert error["code"] == "addon_required"
-    assert error["howToFix"][0] == autostage.INSTALL
+    assert error["howToFix"][0] == addon.INSTALL
     assert not (tmp_path / "a.csv").exists()
 
     monkeypatch.setattr(autostage, "need_yasa", lambda: None)
@@ -382,3 +383,53 @@ def test_stage_sleep_through_the_server(
     assert done.structured_content["stager"]["kind"] == "machine"
     assert done.structured_content["output"] == "b.csv"
     assert str(tmp_path) not in text_of(done)
+
+
+@pytest.mark.parametrize(
+    ("tool", "task"),
+    [("detect_spindles", "Spindle detection"), ("detect_slow_waves", "Slow-wave detection")],
+)
+def test_a_detector_through_the_server(
+    night: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, task: str
+) -> None:
+    """compare_events reads the new file, the result fits its schema, and a missing add-on is
+    one error that names this task."""
+
+    def call(name: str, **args: Any) -> Any:
+        async def go() -> Any:
+            async with Client(signed_out_server(), mode="legacy") as client:
+                return await client.call_tool(name, args)
+
+        return anyio.run(go)
+
+    out = str(tmp_path / "found.csv")
+    args = {"path": night["edf"], "hypnogram_path": night["hypnogram"], "out": out}
+    find = importlib.util.find_spec
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            importlib.util, "find_spec", lambda n, *a: None if n == "yasa" else find(n, *a)
+        )
+        missing = call(tool, **args)
+    assert missing.is_error is True
+    assert f"{task} needs the YASA add-on" in text_of(missing)
+    assert json.loads(missing.content[1].text)["code"] == "addon_required"
+    assert not list(tmp_path.iterdir())
+
+    if find("yasa") is None:
+        pytest.skip("the yasa extra is not installed")
+    done = call(tool, **args)
+    assert done.is_error is False, text_of(done)
+    r = done.structured_content
+    assert r == json.loads(text_of(done)) and str(tmp_path) not in text_of(done)
+    assert r["detector"]["kind"] == "machine" and r["output"] == "found.csv"
+    assert r["searched"]["events"] == sum(s["events"] for s in r["byStage"].values()) > 0
+    # The sample has planted spindles to compare with, and none for slow waves.
+    spindles = tool == "detect_spindles"
+    reference = night["eventsReference"] if spindles else out
+    pair = {"reference_path": reference, "candidate_path": out}
+    pair["label"] = "spindle" if spindles else "slow_wave"
+    compared = call("compare_events", **pair, recording_hours=1.0, n_shuffles=20)
+    assert compared.is_error is False
+    scores = compared.structured_content
+    assert scores["candidate"] == r["searched"]["events"]
+    assert scores["matched"] > 0.5 * scores["candidate"] > 0

@@ -125,6 +125,11 @@ def preprocess(
             f"high_hz must be below half of resample_hz ({rate / 2:g} Hz), or nothing above "
             "it survives the resample."
         )
+    if rate is not None and low is not None and low >= rate / 2:
+        raise LocalToolError(
+            f"low_hz must be below half of resample_hz ({rate / 2:g} Hz), or almost no signal "
+            "survives the resample."
+        )
     if low is None and high is None and notch is None and rate is None and channels is None:
         raise LocalToolError(
             "Nothing to do. Give low_hz, high_hz, notch_hz, resample_hz or channels."
@@ -353,9 +358,14 @@ def _filt(sos: np.ndarray, x: np.ndarray, label: str) -> np.ndarray:
 
 
 def _write_new(target: str, signals: list[OutSignal], record_sec: float) -> None:
-    """Create ``target`` (it must not exist) and write the EDF into it."""
+    """Create ``target`` (it must not exist) and write the EDF through that one handle.
+
+    The file is never opened by name again, so another process cannot swap it in between. A
+    write that fails leaves nothing behind."""
     try:
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+        fd = os.open(
+            target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644
+        )
     except FileExistsError:
         raise LocalToolError(
             f"{display_name(target)} already exists. preprocess never replaces a file."
@@ -364,9 +374,9 @@ def _write_new(target: str, signals: list[OutSignal], record_sec: float) -> None
         raise LocalToolError(
             f"{display_name(target)} could not be created. Check that you can write to the folder."
         ) from None
-    os.close(fd)
     try:
-        write_edf(target, signals, record_sec=record_sec)
+        with os.fdopen(fd, "wb") as f:
+            write_edf(f, signals, record_sec=record_sec)
     except (OSError, ValueError) as exc:
         with contextlib.suppress(OSError):
             os.unlink(target)

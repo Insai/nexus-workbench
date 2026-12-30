@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import shutil
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,9 @@ from scipy.signal import butter, sosfiltfilt
 from nexus_workbench.local import LocalToolError, api
 from nexus_workbench.local.edf import EdfFile, OutSignal, write_edf
 from tests.local.conftest import write_test_edf
+
+#: The module. The package exports the function of the same name.
+preprocess = importlib.import_module("nexus_workbench.local.preprocess")
 
 FS = 250
 
@@ -142,6 +146,70 @@ def test_refusals(mains: Path, kwargs: dict[str, Any], needle: str) -> None:
     with pytest.raises(LocalToolError, match=needle):
         api.preprocess(str(mains), **kwargs)
     assert not mains.with_name("mains_preprocessed.edf").exists()
+
+
+def test_low_edge_just_below_half_of_resample_hz_is_accepted(mains: Path) -> None:
+    for low in (50, 50.5):
+        with pytest.raises(LocalToolError, match=r"low_hz must be below half of resample_hz \(50"):
+            api.preprocess(str(mains), low_hz=low, resample_hz=100)
+    assert not mains.with_name("mains_preprocessed.edf").exists()
+    api.preprocess(str(mains), low_hz=49.9, resample_hz=100)
+    assert mains.with_name("mains_preprocessed.edf").exists()
+
+
+def _signals() -> list[OutSignal]:
+    return [OutSignal("C3-M2", np.arange(1000.0) / 10, 100, "uV", -500, 500)]
+
+
+def test_the_output_is_written_through_the_handle_that_created_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another process puts its own file at the path after it was created: it stays as it is."""
+    target = tmp_path / "out.edf"
+
+    def swapped(*args: Any, **kw: Any) -> None:
+        target.rename(tmp_path / "moved.edf")
+        target.write_text("mine")
+        write_edf(*args, **kw)
+
+    monkeypatch.setattr(preprocess, "write_edf", swapped)
+    preprocess._write_new(str(target), _signals(), 1.0)
+    assert target.read_text() == "mine"
+    write_edf(tmp_path / "expected.edf", _signals())
+    assert digest(tmp_path / "moved.edf") == digest(tmp_path / "expected.edf")
+
+
+def test_an_existing_file_is_never_replaced_even_late(tmp_path: Path) -> None:
+    target = tmp_path / "out.edf"
+    target.write_text("mine")
+    with pytest.raises(LocalToolError, match="preprocess never replaces a file"):
+        preprocess._write_new(str(target), _signals(), 1.0)
+    assert target.read_text() == "mine"
+
+
+@pytest.mark.parametrize(
+    ("error", "raised", "needle"),
+    [
+        (OSError(28, "No space left on device"), LocalToolError, "could not be written"),
+        (ValueError("no layout"), LocalToolError, "could not be laid out"),
+        (KeyboardInterrupt(), KeyboardInterrupt, None),
+    ],
+)
+def test_a_failed_write_leaves_nothing_behind(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: BaseException,
+    raised: type[BaseException],
+    needle: str | None,
+) -> None:
+    def broken(file: Any, *args: Any, **kw: Any) -> None:
+        file.write(b"half a header")
+        raise error
+
+    monkeypatch.setattr(preprocess, "write_edf", broken)
+    with pytest.raises(raised, match=needle):
+        preprocess._write_new(str(tmp_path / "out.edf"), _signals(), 1.0)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_the_documented_command_works_on_the_sample_night(copy: Path) -> None:

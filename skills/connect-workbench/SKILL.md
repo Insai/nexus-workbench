@@ -23,8 +23,9 @@ Insai has switched agent writes on for the workspace.
   `create_review_task` (`tasks:write`), `request_analysis` (`analysis:run`).
 - Local tools need no account and send nothing anywhere: `inspect_edf`,
   `check_signal_quality`, `compute_band_power`, `compare_hypnograms`, `compare_events`,
-  `sleep_statistics`, `stage_sleep`, `preprocess`. `preprocess` writes one new EDF file and
-  `stage_sleep` one new hypnogram next to the input; neither changes the input. `compare_hypnograms` and `compare_events` can take one side from the
+  `sleep_statistics`, `stage_sleep`, `detect_spindles`, `detect_slow_waves`, `preprocess`.
+  `preprocess` writes one new EDF file, `stage_sleep` one new hypnogram, and `detect_spindles`
+  and `detect_slow_waves` one new event file next to the input; none changes the input. `compare_hypnograms` and `compare_events` can take one side from the
   workspace with `recording_id`; that side needs sign-in with `detail`.
   If the researcher only wants to work on files on their own computer, they do not need
   to sign in at all. Say so before starting an install they may not need.

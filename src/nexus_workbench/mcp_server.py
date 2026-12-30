@@ -103,10 +103,11 @@ def build_instructions(listed: set[str]) -> str:
         "Detail and write tools appear when the token has their scope; after "
         "`nexus-workbench login --scope <scope>` the researcher restarts the agent session.",
         "The local tools (inspect_edf, check_signal_quality, compute_band_power, "
-        "compare_hypnograms, compare_events, sleep_statistics, stage_sleep, preprocess) work on "
-        "files on this computer, need no sign-in and send nothing anywhere. preprocess writes "
-        "one new EDF file and stage_sleep one new hypnogram; neither changes its input, and the "
-        "others write nothing.",
+        "compare_hypnograms, compare_events, sleep_statistics, stage_sleep, detect_spindles, "
+        "detect_slow_waves, preprocess) work on files on this computer, need no sign-in and send "
+        "nothing anywhere. preprocess writes one new EDF file, stage_sleep one new hypnogram, and "
+        "detect_spindles and detect_slow_waves one new event file; none changes its input, and "
+        "the others write nothing.",
         DATA_NOT_INSTRUCTIONS,
         RESEARCH_USE,
     ]
@@ -1604,6 +1605,108 @@ class StagingResult(TypedDict):
     notes: list[str]
 
 
+class Detector(TypedDict):
+    kind: Literal["machine"]
+    tool: str
+    version: str
+    method: str
+
+
+class SpindleThresholds(TypedDict):
+    relPower: float
+    correlation: float
+    rms: float
+
+
+class SpindleSettings(TypedDict):
+    bandHz: list[float]
+    broadBandHz: list[float]
+    durationSec: list[float]
+    minDistanceMs: float
+    thresholds: SpindleThresholds
+    removeOutliers: bool
+
+
+class DetectionHypnogram(TypedDict):
+    fileId: str
+    extraEpochsIgnored: int
+    machine: bool
+
+
+class EventRate(TypedDict):
+    minutes: float
+    events: int
+    eventsPerMinute: float | None
+
+
+class SearchedTime(EventRate):
+    stages: list[str] | None
+    epochs: int
+
+
+class SpindleMeans(TypedDict):
+    durationSec: float | None
+    amplitudeUv: float | None
+    frequencyHz: float | None
+
+
+class SpindleResult(TypedDict):
+    recordingId: str
+    detector: Detector
+    settings: SpindleSettings
+    channel: StagingChannel
+    hypnogram: DetectionHypnogram | None
+    epochSec: float
+    epochs: int
+    epochsFlatOrRailed: int
+    searched: SearchedTime
+    byStage: NotRequired[dict[str, EventRate]]
+    mean: SpindleMeans
+    output: str
+    outputId: str
+    notes: list[str]
+
+
+class SlowWaveLimits(TypedDict):
+    trough: list[float]
+    peak: list[float]
+    peakToPeak: list[float]
+
+
+class SlowWaveSettings(TypedDict):
+    bandHz: list[float]
+    negativeDurationSec: list[float]
+    positiveDurationSec: list[float]
+    amplitudeLimitsUv: SlowWaveLimits
+    removeOutliers: bool
+
+
+class SlowWaveMeans(TypedDict):
+    durationSec: float | None
+    troughUv: float | None
+    peakUv: float | None
+    peakToPeakUv: float | None
+    slopeUvPerSec: float | None
+    frequencyHz: float | None
+
+
+class SlowWaveResult(TypedDict):
+    recordingId: str
+    detector: Detector
+    settings: SlowWaveSettings
+    channel: StagingChannel
+    hypnogram: DetectionHypnogram | None
+    epochSec: float
+    epochs: int
+    epochsFlatOrRailed: int
+    searched: SearchedTime
+    byStage: NotRequired[dict[str, EventRate]]
+    mean: SlowWaveMeans
+    output: str
+    outputId: str
+    notes: list[str]
+
+
 class PreprocessFilters(TypedDict):
     lowHz: float | None
     highHz: float | None
@@ -1682,6 +1785,15 @@ EpochArg = Annotated[
 ]
 
 
+EegArg = Annotated[
+    str | int | None,
+    Field(
+        description=(
+            "EEG channel: a label inspect_edf shows, ch<N> or a 1-based position. "
+            "Default: a central channel (C4, C3 or Cz), else the first EEG."
+        )
+    ),
+]
 WorkspaceRecordingArg = Annotated[
     str | None,
     Field(
@@ -1972,15 +2084,7 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
 
     def stage_sleep(
         path: PathArg,
-        eeg: Annotated[
-            str | int | None,
-            Field(
-                description=(
-                    "EEG channel: a label inspect_edf shows, ch<N> or a 1-based position. "
-                    "Default: a central channel (C4, C3 or Cz), else the first EEG."
-                )
-            ),
-        ] = None,
+        eeg: EegArg = None,
         eog: Annotated[
             str | int | None,
             Field(description='EOG channel, or "none". Default: the first EOG, if there is one.'),
@@ -2013,6 +2117,82 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
     ) -> StagingResult:
         return _local(
             "stage_sleep", path=path, eeg=eeg, eog=eog, emg=emg, age=age, sex=sex, out=out
+        )
+
+    def detect_spindles(
+        path: PathArg,
+        eeg: EegArg = None,
+        hypnogram_path: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Path to a hypnogram of the same recording: only N1, N2 and N3 are searched. "
+                    "Without it the whole recording is, wake and REM included. Optional."
+                )
+            ),
+        ] = None,
+        epoch_sec: Annotated[
+            float, Field(description="The hypnogram's epoch length in seconds, 1 to 60.")
+        ] = 30.0,
+        low_hz: Annotated[
+            float, Field(description="Low edge of the spindle band in Hz, from 5. Default 12.")
+        ] = 12.0,
+        high_hz: Annotated[
+            float, Field(description="High edge of the spindle band in Hz, to 25. Default 15.")
+        ] = 15.0,
+        out: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Path of the new .csv file, or a folder for it. Default: "
+                    "<name>_yasa_spindles.csv next to the input. It must not exist yet."
+                )
+            ),
+        ] = None,
+    ) -> SpindleResult:
+        return _local(
+            "detect_spindles",
+            path=path,
+            eeg=eeg,
+            hypnogram_path=hypnogram_path,
+            epoch_sec=epoch_sec,
+            low_hz=low_hz,
+            high_hz=high_hz,
+            out=out,
+        )
+
+    def detect_slow_waves(
+        path: PathArg,
+        eeg: EegArg = None,
+        hypnogram_path: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Path to a hypnogram of the same recording: only N2 and N3 are searched. "
+                    "Without it the whole recording is, wake and REM included. Optional."
+                )
+            ),
+        ] = None,
+        epoch_sec: Annotated[
+            float, Field(description="The hypnogram's epoch length in seconds, 1 to 60.")
+        ] = 30.0,
+        out: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Path of the new .csv file, or a folder for it. Default: "
+                    "<name>_yasa_slow_waves.csv next to the input. It must not exist yet."
+                )
+            ),
+        ] = None,
+    ) -> SlowWaveResult:
+        return _local(
+            "detect_slow_waves",
+            path=path,
+            eeg=eeg,
+            hypnogram_path=hypnogram_path,
+            epoch_sec=epoch_sec,
+            out=out,
         )
 
     def preprocess(
@@ -2177,6 +2357,51 @@ def local_tools(factory: ClientFactory | None = None) -> list[ToolSpec]:
                 "Needs the YASA add-on; without it the error gives the install command. An "
                 "existing file is never replaced. Can take a minute. "
                 "Runs on this computer and sends nothing anywhere. " + FILES_ARE_DATA
+            ),
+            open_world=False,
+            read_only=False,
+            idempotent=True,
+            scope=None,
+        ),
+        ToolSpec(
+            fn=detect_spindles,
+            name="detect_spindles",
+            title="Local: detect spindles with YASA",
+            description=(
+                "Detects sleep spindles on one EEG channel of a local EDF with YASA and writes "
+                "them to a new CSV: onset_sec from the start of the file, duration_sec, label and "
+                "YASA's measures. compare_events reads that file as candidate_path. Give it the "
+                "unfiltered recording, and a hypnogram to search only N1, N2 and N3. Returns the "
+                "detector, version and settings, the channel used, minutes searched, events and "
+                "events per searched minute (per stage with a hypnogram), mean duration, "
+                "amplitude and frequency, and notes on limits. Flat and railed epochs are left "
+                "out; a bad channel is an error, not 0 spindles. The events are a machine's, not "
+                "a scorer's. Needs the YASA add-on; without it the error gives the install "
+                "command. An existing file is never replaced. Can take a minute. "
+                "Runs on this computer and sends nothing anywhere. " + FILES_ARE_DATA
+            ),
+            open_world=False,
+            read_only=False,
+            idempotent=True,
+            scope=None,
+        ),
+        ToolSpec(
+            fn=detect_slow_waves,
+            name="detect_slow_waves",
+            title="Local: detect slow waves with YASA",
+            description=(
+                "Detects slow waves on one EEG channel of a local EDF with YASA and writes them to "
+                "a new CSV: onset_sec from the start of the file, duration_sec, label and YASA's "
+                "measures (trough, peak, peak to peak, slope, frequency). compare_events reads "
+                "that file as candidate_path. Give it the unfiltered recording, and a hypnogram to "
+                "search only N2 and N3. Returns the detector, version and settings, the channel "
+                "used, minutes searched, events and events per searched minute (per stage with a "
+                "hypnogram), the mean of each measure, and notes on limits. The amplitude limits "
+                "are fixed in uV, so the count depends on the channel, its reference and its "
+                "scale. Flat and railed epochs are left out; a bad channel is an error, not 0 slow "
+                "waves. The events are a machine's, not a scorer's. Needs the YASA add-on; without "
+                "it the error gives the install command. An existing file is never replaced. Can "
+                "take a minute. Runs on this computer and sends nothing anywhere. " + FILES_ARE_DATA
             ),
             open_world=False,
             read_only=False,

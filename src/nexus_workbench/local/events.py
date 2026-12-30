@@ -51,13 +51,22 @@ def as_events(seq: Iterable[object]) -> list[Event]:
     return out
 
 
+def _rounding(end_sec: float) -> float:
+    """How far a length near this time can be off from float rounding alone.
+
+    End minus onset can round a hair below the duration, so every check against
+    ``min_overlap_sec`` allows this much. The second part only matters for very large times,
+    such as seconds since 1970.
+    """
+    return 1e-9 + 4 * math.ulp(end_sec)
+
+
 def _overlaps(p: Event, t: Event, tol: float, min_overlap: float) -> bool:
     a0, a1 = p.onset_sec - tol, p.end_sec + tol
     b0, b1 = t.onset_sec, t.end_sec
     length = min(a1, b1) - max(a0, b0)
     if min_overlap > 0:
-        # End minus onset can round a hair below the duration, so allow for float rounding.
-        return length >= min_overlap - 1e-9
+        return length >= min_overlap - _rounding(max(a1, b1))
     if length > 0:
         return True
     # A zero-length event touching or inside the other one counts as overlapping.
@@ -97,7 +106,8 @@ class _RefIndex:
         groups: dict[int, list[int]] = {}
         for ti, t in enumerate(truth):
             d = t.duration_sec if require_overlap else 0.0
-            if require_overlap and min_overlap_sec > 0 and d < min_overlap_sec:
+            shortest = min_overlap_sec - _rounding(t.end_sec)
+            if require_overlap and min_overlap_sec > 0 and d < shortest:
                 continue  # too short to ever overlap a candidate by min_overlap_sec
             key = -10_000 if d <= 0 else math.frexp(d)[1]
             groups.setdefault(key, []).append(ti)
@@ -153,13 +163,14 @@ class _RefIndex:
             p = pred[pi]
             pm = self._pos(p)
             window = p.duration_sec + 2 * tolerance_sec
-            if self.require_overlap and min_overlap_sec > 0 and window < min_overlap_sec:
+            slack = _rounding(p.end_sec + tolerance_sec)
+            if self.require_overlap and min_overlap_sec > 0 and window < min_overlap_sec - slack:
                 continue  # this candidate can never overlap anything by min_overlap_sec
             best: tuple[float, int] | None = None
             for g, (longest, pos, up, down, _, _) in enumerate(self.groups):
                 if self.require_overlap:
                     bound = (window + longest) / 2 - min_overlap_sec
-                    bound = bound * (1 + 1e-9) + 1e-9
+                    bound = bound * (1 + 1e-9) + 3 * slack
                 else:
                     bound = tolerance_sec
                 right, left = rights[g], lefts[g]

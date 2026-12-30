@@ -9,8 +9,9 @@ their bytes.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -361,7 +362,9 @@ def check_signal_quality(
 # ----------------------------------------------------------------------------- band power
 
 
-def _load_hypnogram(path: str, n_epochs: int) -> tuple[np.ndarray, str, int]:
+def _load_hypnogram(path: str, n_epochs: int) -> tuple[np.ndarray, str, int, bool]:
+    """Stages per epoch, the file's id, epochs past the recording's end, and whether the file's
+    first line says a machine made it (as ``stage_sleep`` writes)."""
     text, fid = read_text_file(path, "hypnogram")
     hyp = parse_hypnogram(text, display_name(path))
     if len(hyp) < n_epochs:
@@ -375,7 +378,8 @@ def _load_hypnogram(path: str, n_epochs: int) -> tuple[np.ndarray, str, int]:
             f"The hypnogram has {len(hyp)} epochs but the recording only {n_epochs} whole "
             "epochs. Check epoch_sec and that the files belong together."
         )
-    return hyp[:n_epochs], fid, len(hyp) - n_epochs
+    machine = text.lstrip().startswith("# Machine staging")
+    return hyp[:n_epochs], fid, len(hyp) - n_epochs, machine
 
 
 def compute_band_power(
@@ -420,7 +424,7 @@ def compute_band_power(
     hyp: np.ndarray | None = None
     hyp_info: dict[str, Any] | None = None
     if hypnogram_path is not None:
-        hyp, fid, extra = _load_hypnogram(hypnogram_path, n)
+        hyp, fid, extra, _ = _load_hypnogram(hypnogram_path, n)
         hyp_info = {
             "fileId": fid,
             "epochs": n,
@@ -655,6 +659,16 @@ def sleep_statistics(
     )
 
 
+def _need_eeg(i: int | None, notes: list[str]) -> int:
+    if i is None:
+        raise LocalToolError(
+            (f"{notes[0]} " if notes and notes[0].startswith("The EEG") else "")
+            + "No EEG channel could be picked by name. Call inspect_edf and pass eeg as a "
+            "label, ch<N> or a position."
+        )
+    return i
+
+
 def stage_sleep(
     path: str,
     eeg: str | int | None = None,
@@ -666,7 +680,7 @@ def stage_sleep(
 ) -> dict[str, Any]:
     """Stage a night with YASA and write the hypnogram to a new CSV (see
     :mod:`nexus_workbench.local.autostage`). ``"none"`` leaves the EOG or EMG out."""
-    from . import autostage  # noqa: PLC0415
+    from . import addon, autostage  # noqa: PLC0415
 
     autostage.need_yasa()
     given = {"eeg": eeg, "eog": eog, "emg": emg}
@@ -676,18 +690,13 @@ def stage_sleep(
         notes: list[str] = []
         for kind, channel in given.items():
             if channel is None:
-                chosen[kind], note = autostage.default_channel(edf, kind)
+                chosen[kind], note = addon.default_channel(edf, kind)
                 notes += [note] if note else []
             elif kind != "eeg" and str(channel).strip().lower() == "none":
                 chosen[kind] = None
             else:
                 chosen[kind] = _select(edf.header, [channel])[0]
-        if chosen["eeg"] is None:
-            raise LocalToolError(
-                (f"{notes[0]} " if notes and notes[0].startswith("The EEG") else "")
-                + "No EEG channel could be picked by name. Call inspect_edf and pass eeg as a "
-                "label, ch<N> or a position."
-            )
+        _need_eeg(chosen["eeg"], notes)
         used = [i for i in chosen.values() if i is not None]
         if len(set(used)) != len(used):
             raise LocalToolError("eeg, eog and emg must be different channels.")
@@ -696,6 +705,78 @@ def stage_sleep(
 
 
 # ----------------------------------------------------------------------------- events
+
+
+def detect_spindles(
+    path: str,
+    eeg: str | int | None = None,
+    hypnogram_path: str | None = None,
+    epoch_sec: float = 30.0,
+    low_hz: float = 12.0,
+    high_hz: float = 15.0,
+    out: str | None = None,
+) -> dict[str, Any]:
+    """Detect sleep spindles on one EEG channel with YASA and write them to a new event file (see
+    :mod:`nexus_workbench.local.detect`)."""
+    from . import detect  # noqa: PLC0415
+
+    ep = _detection_epoch("Spindle detection", epoch_sec)
+    band = (_nonneg(low_hz, "low_hz"), _nonneg(high_hz, "high_hz"))
+    search = partial(detect.detect_spindles, band=band, out=out)
+    return _search_channel(search, path, eeg, hypnogram_path, ep)
+
+
+def detect_slow_waves(
+    path: str,
+    eeg: str | int | None = None,
+    hypnogram_path: str | None = None,
+    epoch_sec: float = 30.0,
+    out: str | None = None,
+) -> dict[str, Any]:
+    """Detect slow waves on one EEG channel with YASA and write them to a new event file (see
+    :mod:`nexus_workbench.local.detect`)."""
+    from . import detect  # noqa: PLC0415
+
+    ep = _detection_epoch("Slow-wave detection", epoch_sec)
+    return _search_channel(
+        partial(detect.detect_slow_waves, out=out), path, eeg, hypnogram_path, ep
+    )
+
+
+def _detection_epoch(task: str, epoch_sec: object) -> float:
+    """The epoch length for a detector, once the add-on that ``task`` needs is there."""
+    from . import addon, detect  # noqa: PLC0415
+
+    addon.need_addon(task)
+    ep = _epoch_sec(epoch_sec)
+    if ep > detect.MAX_EPOCH_SEC:
+        raise LocalToolError(
+            f"epoch_sec must be at most {detect.MAX_EPOCH_SEC:g} here: flat and railed stretches "
+            "are left out by whole epochs."
+        )
+    return ep
+
+
+def _search_channel(
+    search: Callable[..., dict[str, Any]],
+    path: str,
+    eeg: str | int | None,
+    hypnogram_path: str | None,
+    ep: float,
+) -> dict[str, Any]:
+    """Run a detector on the named channel, or on the default EEG."""
+    from . import addon  # noqa: PLC0415
+
+    with _open_edf(path) as edf:
+        _need_continuous(edf)
+        if eeg is None:
+            i, note = addon.default_channel(edf, "eeg")
+            channel = _need_eeg(i, [note] if note else [])
+        else:
+            channel = _select(edf.header, [eeg])[0]
+        n = _need_epochs(edf, ep)
+        hyp = None if hypnogram_path is None else _load_hypnogram(hypnogram_path, n)
+        return search(edf, channel, eeg is not None, hyp, epoch_sec=ep)
 
 
 def _nonneg(v: object, name: str, upper: float | None = None) -> float:
@@ -898,6 +979,8 @@ __all__ = [
     "compare_events",
     "compare_hypnograms",
     "compute_band_power",
+    "detect_slow_waves",
+    "detect_spindles",
     "inspect_edf",
     "preprocess",
     "sleep_statistics",

@@ -1,15 +1,15 @@
 # Tools
 
-This file describes every tool of the `nexus` MCP server: first the eight local tools,
+This file describes every tool of the `nexus` MCP server: first the ten local tools,
 then the workspace tools (from [Workspace tools](#workspace-tools)). The Workbench API
 behind the workspace tools is specified in [contract.md](contract.md).
 
 # Local tools
 
-Eight tools that run on files on your own machine. They need no account and no network,
+Ten tools that run on files on your own machine. They need no account and no network,
 except when a comparison takes one side from the workspace (see
-[Workspace sides](#workspace-sides-for-the-comparisons)). Six only read; `preprocess`
-and `stage_sleep` each write one new file. A coding agent calls them through the MCP server; from Python they
+[Workspace sides](#workspace-sides-for-the-comparisons)). Six only read; `preprocess`,
+`stage_sleep`, `detect_spindles` and `detect_slow_waves` each write one new file. A coding agent calls them through the MCP server; from Python they
 are in `nexus_workbench.local.api`.
 
 From Python, with the sample night written by `nexus-workbench sample`:
@@ -69,8 +69,9 @@ Rules shared by all of them:
 - No tool returns raw samples or per-epoch arrays. Lists that can grow have a cap, and the
   output says when a cap was hit (`"truncated": true`).
 - Same input, same output.
-- Only `preprocess` (one new EDF file) and `stage_sleep` (one new hypnogram) write anything,
-  never over their input or any file that exists.
+- Only `preprocess` (one new EDF file), `stage_sleep` (one new hypnogram), `detect_spindles` and
+  `detect_slow_waves` (one new event file each) write anything, never over their input or any
+  file that exists.
 - Only regular files are read. Folders, devices, pipes and symbolic link loops are refused.
   An EDF must have a valid header whatever its extension. Text inputs are limited to 10 MB.
 
@@ -498,7 +499,9 @@ Arguments:
 
 - `path` (text): the EDF file, unfiltered. YASA filters by itself.
 - `eeg` (label, `ch<N>` or position, optional): default a central channel (C4, then C3, then
-  Cz), else the first EEG that is not a mastoid.
+  Cz), else the first EEG whose label does not name a mastoid alone (`M1`, `REF-A1`). A label that
+  names no mastoid, such as `EEG REF` or `EEG AVG`, can still be picked: pass `eeg` then. Of two
+  channels at that site, the one that names the site first (`C4-M1` before `M1-C4`).
 - `eog`, `emg` (the same, or `"none"`, optional): default the first EOG, and the first
   EMG whose label says chin, else one labelled just `EMG`, `EMG1` or `EMG1-EMG2`. An EMG whose
   label says anything else (a leg, an arm, a side) is not used, and `notes` says so.
@@ -557,6 +560,139 @@ models learned from whole nights of standard sleep recordings with central EEG. 
 headbands and in-ear sensors its accuracy is not known: compare it with a scorer first. N1 is
 its least accurate stage. Cite [Vallat & Walker, eLife 2021](https://doi.org/10.7554/eLife.70092)
 when you publish with it.
+
+## detect_spindles
+
+Finds sleep spindles on one EEG channel with [YASA](https://yasa-sleep.org)'s detector and writes
+them to a new event file. The events are a machine's, not a scorer's. How well they agree with
+people has not been measured here: compare them with a scorer on your own recordings first.
+
+It needs the `yasa` extra, as `stage_sleep` does, but not the OpenMP library. Without the extra
+the tool answers `addon_required` with the install command.
+
+Arguments:
+
+- `path` (text): the EDF file, unfiltered. YASA filters by itself.
+- `eeg` (label, `ch<N>` or position, optional): default as in `stage_sleep`.
+- `hypnogram_path` (text, optional): a hypnogram of the same recording. Only N1, N2 and N3 are
+  searched. Without it the whole recording is searched, wake and REM included, and `notes` says so.
+- `epoch_sec` (number, default 30, 1 to 60): the hypnogram's epoch length. Flat and railed
+  stretches are also left out by epochs of this length.
+- `low_hz`, `high_hz` (numbers, default 12 and 15): the spindle band, between 5 and 25 Hz and at
+  least 1 Hz wide.
+- `out` (text, optional): the new file, or a folder for it. Default:
+  `<name>_yasa_spindles.csv` next to the input. It must end in `.csv` and must not exist.
+
+Output, for the synthetic sample night and its hypnogram:
+
+```json
+{
+  "recordingId": "fbc60d23f93f",
+  "detector": {"kind": "machine", "tool": "YASA", "version": "0.8.1", "method": "spindles_detect"},
+  "settings": {
+    "bandHz": [12.0, 15.0], "broadBandHz": [1, 30], "durationSec": [0.5, 2], "minDistanceMs": 500,
+    "thresholds": {"relPower": 0.2, "correlation": 0.65, "rms": 1.5}, "removeOutliers": false
+  },
+  "channel": {"index": 2, "label": "C4-M1", "sampleRateHz": 100.0, "chosenBy": "default", "epochsNotOk": 20},
+  "hypnogram": {"fileId": "44a879051ff1", "extraEpochsIgnored": 0, "machine": false},
+  "epochSec": 30.0, "epochs": 960, "epochsFlatOrRailed": 20,
+  "searched": {"stages": ["N1", "N2", "N3"], "epochs": 730, "minutes": 365.0, "events": 307, "eventsPerMinute": 0.841},
+  "byStage": {
+    "N1": {"minutes": 18.0, "events": 0, "eventsPerMinute": 0.0},
+    "N2": {"minutes": 311.5, "events": 307, "eventsPerMinute": 0.986},
+    "N3": {"minutes": 35.5, "events": 0, "eventsPerMinute": 0.0}
+  },
+  "mean": {"durationSec": 0.714, "amplitudeUv": 90.56, "frequencyHz": 13.15},
+  "output": "sample_night_yasa_spindles.csv", "outputId": "83034610c13a",
+  "notes": [
+    "20 of 960 epochs of C4-M1 are flat or railed. They were left out of the threshold, the search and the searched minutes."
+  ]
+}
+```
+
+- `settings` holds the band and YASA's defaults for the rest. `thresholds.rms` is in standard
+  deviations above the mean of the searched signal, so YASA sets it from the recording itself. YASA
+  never lets it go above 10 µV.
+- `epochsFlatOrRailed` counts epochs flat or railed by the rules of `check_signal_quality`. They
+  count neither in that threshold nor in the search nor in `searched.minutes`.
+- `byStage` is present only with a hypnogram. An event belongs to the stage of the epoch holding
+  its midpoint, as in `compare_events`.
+- `hypnogram.machine` is `true` when the file's first line says a machine made it, as the files
+  `stage_sleep` writes do; `notes` then says so too. `false` means only that the file does not say.
+- `mean.amplitudeUv` is peak to peak, 1 to 30 Hz. The means are `null` without events.
+
+The file's first line is a comment with the detector, its version and settings. Then one row per
+event: `onset_sec` (from the start of the EDF), `duration_sec`, `label` (`spindle`), and YASA's
+measures: `peak_sec` (time of the largest peak, from the start of the EDF), `amplitude_uv` and
+`rms_uv` (1 to 30 Hz), `amplitude_filtered_uv` (spindle band), `abs_power_log10_uv2`, `rel_power`
+(share of the power from 1 to 30 Hz), `frequency_hz`, `oscillations` (count) and `symmetry` (where
+the peak lies, 0 start to 1 end). A recording without spindles gives a file with no rows.
+Pass the file to `compare_events` as `candidate_path`.
+
+A channel that is flat or railed throughout is an error that says so, never 0 spindles. A wrong unit
+in the file's header is certain to be an error only when it is wrong by a factor of about 1,000 or
+more. A smaller mistake can pass unseen: in one test a signal ten times too small still gave 36
+events. Check the amplitudes with `check_signal_quality` first.
+
+Limits: channels sampled above 80 Hz; from 1 minute to 20,000,000 samples (10 hours at 512 Hz,
+which takes about 5 GB of memory). Whole epochs only: a rest shorter than one epoch at the end is
+not searched. Cite [Vallat & Walker, eLife 2021](https://doi.org/10.7554/eLife.70092) when you
+publish with it.
+
+## detect_slow_waves
+
+Finds slow waves on one EEG channel with [YASA](https://yasa-sleep.org)'s detector and writes them to
+a new event file. The events are a machine's, not a scorer's. How accurate they are has not been
+measured: compare them with a scorer on your own recordings first.
+
+It works as [`detect_spindles`](#detect_spindles) does: the same add-on, arguments, limits, errors and
+`addon_required` answer, and the same rules for flat and railed epochs, `byStage` and
+`hypnogram.machine`. What differs:
+
+- There is no `low_hz` or `high_hz`.
+- With `hypnogram_path`, only N2 and N3 are searched.
+- The events in `byStage` can add up to slightly fewer than `searched.events`. YASA keeps a wave when
+  its trough and its positive peak are in searched epochs. Its start, end or midpoint can fall just
+  outside, in an epoch that was not searched. A wave whose midpoint does is in the file and in the
+  total, but in no stage.
+- The default file is `<name>_yasa_slow_waves.csv`, and the label in it is `slow_wave`.
+- No limit is taken from the recording. YASA's amplitude limits are fixed: 75 to 350 µV peak to peak,
+  40 to 200 µV for the trough and 10 to 150 µV for the peak, after its own 0.3 to 1.5 Hz filter. So
+  the count depends on the channel, its reference and its scale. The same sleep gives fewer slow
+  waves on a channel with smaller signals. Compare counts only between recordings made the same way.
+- A unit wrong by a factor of about 1,000 or more is an error. A smaller mistake changes the count, or
+  makes it 0, without an error.
+
+`settings`, `mean` and `notes` for the synthetic sample night and its hypnogram, with 595 slow waves:
+
+```json
+{
+  "settings": {
+    "bandHz": [0.3, 1.5], "negativeDurationSec": [0.3, 1.5], "positiveDurationSec": [0.1, 1],
+    "amplitudeLimitsUv": {"trough": [40, 200], "peak": [10, 150], "peakToPeak": [75, 350]},
+    "removeOutliers": false
+  },
+  "mean": {
+    "durationSec": 0.983, "troughUv": -55.93, "peakUv": 49.11, "peakToPeakUv": 105.04,
+    "slopeUvPerSec": 250.31, "frequencyHz": 1.06
+  },
+  "notes": [
+    "20 of 960 epochs of C4-M1 are flat or railed. They were left out of the search and the searched minutes.",
+    "YASA's slow-wave limits are fixed: 75 to 350 uV peak to peak, 40 to 200 uV for the trough and 10 to 150 uV for the peak. So the count depends on the channel, its reference and its scale. Compare counts only between recordings made the same way."
+  ]
+}
+```
+
+An event is a negative half-wave and the positive half-wave after it. After `onset_sec`,
+`duration_sec` and `label` come YASA's measures, taken from the filtered signal: `trough_sec`,
+`mid_crossing_sec` (between trough and peak) and `peak_sec`, all from the start of the EDF;
+`trough_uv` (negative), `peak_uv` and `peak_to_peak_uv`; `slope_uv_per_sec` (from the trough to the
+crossing) and `frequency_hz` (1 over the duration).
+
+**Polarity.** The trough is the lowest point of the channel as it is stored. `M1-C4` names the
+reference first, so it is `C4-M1` upside down, and trough and peak swap. The signal is not flipped;
+a note says so. With no `eeg`, a channel that names the scalp site first is preferred at the same
+site.
 
 ## compare_events
 
@@ -761,8 +897,8 @@ Refused, with a message that names the setting: nothing to do; `low_hz` at or ab
 `high_hz`; a `low_hz` at or above half a filtered channel's sample rate; a `high_hz` or
 notch at or above half the rate of every filtered channel, with nothing else asked; a notch
 other than 50 or 60; a `resample_hz` that is not a whole number, gives no whole number of samples
-per data record, or is not more than twice `high_hz`; an `out` that exists, is the input,
-does not end in `.edf` or is in a folder that does not exist; an EDF+D file.
+per data record, or is not more than twice `low_hz` or `high_hz`; an `out` that exists, is the
+input, does not end in `.edf` or is in a folder that does not exist; an EDF+D file.
 
 Limits: at most 150,000,000 samples written in one call, over all channels; choose fewer
 channels or a lower rate past that.

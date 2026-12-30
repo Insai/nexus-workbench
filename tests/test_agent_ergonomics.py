@@ -16,6 +16,7 @@ from mcp import Client
 from nexus_workbench import __version__, mcp_errors, mcp_server, prompts, update_check
 from nexus_workbench import client as c
 from nexus_workbench import scopes as sc
+from nexus_workbench.install import UPGRADE
 from tests.fake_api import API_BASE, FakeAPI, sample_data
 from tests.test_mcp_server import error_of
 
@@ -30,6 +31,8 @@ NUMBER_WORDS = {
     "six": 6,
     "seven": 7,
     "eight": 8,
+    "nine": 9,
+    "ten": 10,
     "fourteen": 14,
     "twenty-two": 22,
 }
@@ -450,7 +453,7 @@ def test_notice_is_added_to_one_tool_result(check_on: Path, api: FakeAPI) -> Non
     assert notices == [
         update_check.agent_notice(f"nexus-workbench 99.0.0 is available (this is {__version__}).")
     ]
-    assert "uv tool install nexus-workbench@latest" in notices[0]
+    assert UPGRADE in notices[0]
     # The structured copy is untouched.
     assert error_of(results[1])["code"] == "not_signed_in"
 
@@ -465,4 +468,4 @@ def test_doctor_prints_the_notice(
     cli.main(["doctor"])
     out = capsys.readouterr().out
     assert "Update: nexus-workbench 99.0.0 is available" in out
-    assert "uv tool install nexus-workbench@latest" in out
+    assert UPGRADE in out

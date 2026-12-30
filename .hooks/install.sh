@@ -4,7 +4,7 @@
 #
 # This is more than a copy: a hook that git never reads looks the same as a working one. So the
 # script finds the hooks directory git actually uses, refuses a core.hooksPath that points
-# elsewhere, and ends by proving that both hooks fire.
+# elsewhere, never replaces a hook that is not its own, and ends by proving that both hooks fire.
 
 set -euo pipefail
 
@@ -43,80 +43,106 @@ if [ -n "$configured" ]; then
 fi
 
 # --- 2. Install into the directory git actually reads ----------------------------------------
+if ! head_commit="$(git rev-parse -q --verify 'HEAD^{commit}')"; then
+    echo "🚫 This repository has no commit yet, so the hooks cannot be proven. Commit first, then re-run."
+    exit 1
+fi
+
 # `git rev-parse --git-path hooks` honours core.hooksPath and worktrees, where .git is a file.
 HOOKS_DST="$(git rev-parse --git-path hooks)"
 mkdir -p "$HOOKS_DST"
 
-# With core.hooksPath=.hooks git reads the source directory itself, so there is nothing to copy.
-in_place=0
-[ "$(cd "$HOOKS_DST" && pwd -P)" = "$(cd "$HOOKS_SRC" && pwd -P)" ] && in_place=1
-
-installed=()
+# Look at both hooks before installing either. A hook that is already there is replaced only when
+# this project shipped it (.hooks/installed-ids); any other hook is yours, and is left alone. A
+# symlink is never written through: that would change the file it points to.
+foreign=()
 for hook in pre-commit pre-push; do
-    if [ -f "$HOOKS_SRC/$hook" ]; then
-        [ "$in_place" = 1 ] || cp "$HOOKS_SRC/$hook" "$HOOKS_DST/$hook"
-        chmod +x "$HOOKS_DST/$hook"
-        installed+=("$hook")
-        echo "  Installed $hook -> $HOOKS_DST/$hook"
+    dst="$HOOKS_DST/$hook"
+    if [ ! -f "$HOOKS_SRC/$hook" ]; then
+        echo "🚫 $HOOKS_SRC/$hook is missing — nothing installed."
+        exit 1
     fi
+    [ -e "$dst" ] || [ -L "$dst" ] || continue
+    cmp -s "$HOOKS_SRC/$hook" "$dst" && continue
+    if [ -f "$dst" ] && [ ! -L "$dst" ]; then
+        id="$(git hash-object --no-filters "$dst")"
+        grep -qxF "$hook $id" "$HOOKS_SRC/installed-ids" && continue
+    fi
+    foreign+=("$dst")
+done
+if [ ${#foreign[@]} -gt 0 ]; then
+    echo ""
+    echo "🚫 There is already a different git hook here, so nothing was installed or changed:"
+    printf '      %s\n' "${foreign[@]}"
+    echo ""
+    echo "   Move it out of the hooks directory, then re-run this script."
+    echo ""
+    exit 1
+fi
+
+for hook in pre-commit pre-push; do
+    dst="$HOOKS_DST/$hook"
+    # The same bytes already (core.hooksPath=.hooks, or a re-run): no copy.
+    cmp -s "$HOOKS_SRC/$hook" "$dst" || cp "$HOOKS_SRC/$hook" "$dst"
+    chmod +x "$dst"
+    echo "  Installed $hook -> $dst"
 done
 
 # --- 3. Prove the pre-commit guard actually fires ---------------------------------------------
 # "Installed" is not "working". Stage a throwaway .edf against a scratch index and require
 # exit 1, a finding. Any other exit (2: the guard could not scan) is not proof that it works.
-probe_ok=0
-if [ -x "$HOOKS_DST/pre-commit" ]; then
-    probe=".__hookprobe__.edf"
-    idx="$(mktemp -u "${TMPDIR:-/tmp}/hookprobe.XXXXXX")"
-    cleanup() { rm -f "$REPO_ROOT/$probe" "$idx"; }
-    trap cleanup EXIT
+# The probe has a unique name and exists only in the scratch index, never in your work tree.
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/hookprobe.XXXXXX")"
+trap 'rm -rf "$scratch"' EXIT
+export GIT_INDEX_FILE="$scratch/index"
+git read-tree "$head_commit"
+blob="$(printf 'probe' | git hash-object -w --stdin)"
+git update-index --add --cacheinfo "100644,$blob,.${scratch##*/}.edf"
+probe_tree="$(git write-tree)"
 
-    printf 'probe' > "$REPO_ROOT/$probe"
-    if GIT_INDEX_FILE="$idx" git add -f "$probe" 2>/dev/null; then
-        # `|| true` so `set -e` doesn't abort on the exit-1 we are hoping for.
-        GIT_INDEX_FILE="$idx" "$HOOKS_DST/pre-commit" >/dev/null 2>&1 && rc=0 || rc=$?
-        [ "${rc:-0}" -eq 1 ] && probe_ok=1
-    fi
-    cleanup
-    trap - EXIT
-
-    if [ "$probe_ok" = "1" ]; then
-        echo "  Verified: pre-commit rejects a staged .edf (guard is live)."
-    else
-        echo ""
-        echo "🚫 pre-commit is installed but did NOT block a staged .edf — the guard is not working."
-        echo "   Do not rely on it. Investigate before committing anything."
-        echo ""
-        exit 1
-    fi
+"$HOOKS_DST/pre-commit" >/dev/null 2>&1 && rc=0 || rc=$?
+unset GIT_INDEX_FILE
+if [ "$rc" -eq 1 ]; then
+    echo "  Verified: pre-commit rejects a staged .edf (guard is live)."
+else
+    echo ""
+    echo "🚫 pre-commit is installed but did NOT block a staged .edf — the guard is not working."
+    echo "   Do not rely on it. Investigate before committing anything."
+    echo ""
+    exit 1
 fi
 
 # --- 4. Prove pre-push fires, and fires on the RIGHT condition -------------------------------
-# Both directions: it must REFUSE a push to main and ALLOW one to a feature branch. Testing one
-# direction alone would let a hook that refuses everything, or nothing, pass as a working guard.
-if [ -x "$HOOKS_DST/pre-push" ]; then
-    ref_line() { printf 'refs/heads/x %s %s %s\n' "$1" "$2" "$3"; }
-    zero=0000000000000000000000000000000000000000
-    fake=1111111111111111111111111111111111111111
+# Both directions, with real commits that no branch points to, and this repository as the remote.
+# It must REFUSE a clean commit pushed to main and a commit that adds an .edf pushed to a feature
+# branch, and ALLOW the clean commit on a feature branch. Testing one direction alone would let a
+# hook that refuses everything, or nothing, pass as a working guard.
+zero=0000000000000000000000000000000000000000
+probe_commit() {
+    git -c user.name=hookprobe -c user.email=hookprobe@example.invalid \
+        commit-tree "$1" -p "$head_commit" -m "hook probe"
+}
+probe_push() { # <commit> <remote ref>
+    printf 'refs/heads/x %s %s %s\n' "$1" "$2" "$zero" \
+        | "$HOOKS_DST/pre-push" hookprobe "$REPO_ROOT" >/dev/null 2>&1
+}
+clean="$(probe_commit "$head_commit^{tree}")"
+planted="$(probe_commit "$probe_tree")"
 
-    ref_line "$fake" "refs/heads/main" "$zero" | "$HOOKS_DST/pre-push" >/dev/null 2>&1 && blocks_main=0 || blocks_main=1
-    ref_line "$fake" "refs/heads/some-feature" "$zero" | "$HOOKS_DST/pre-push" >/dev/null 2>&1 && allows_feature=1 || allows_feature=0
+probe_push "$clean" refs/heads/main && blocks_main=0 || blocks_main=1
+probe_push "$planted" refs/heads/some-feature && blocks_finding=0 || blocks_finding=1
+probe_push "$clean" refs/heads/some-feature && allows_feature=1 || allows_feature=0
 
-    if [ "$blocks_main" = "1" ] && [ "$allows_feature" = "1" ]; then
-        echo "  Verified: pre-push refuses a main destination and allows a feature one (both directions)."
-    else
-        echo ""
-        echo "🚫 pre-push is installed but does not discriminate:"
-        echo "     refuses main destination : $blocks_main (want 1)"
-        echo "     allows feature destination: $allows_feature (want 1)"
-        echo "   A guard that blocks everything or nothing is not a guard. Investigate."
-        echo ""
-        exit 1
-    fi
-fi
-
-if [ ${#installed[@]} -eq 0 ]; then
-    echo "  No hooks found in $HOOKS_SRC — nothing installed."
+if [ "$blocks_main$blocks_finding$allows_feature" = 111 ]; then
+    echo "  Verified: pre-push refuses main and a commit with an .edf, and allows a clean feature push."
+else
+    echo ""
+    echo "🚫 pre-push is installed but does not discriminate:"
+    echo "     refuses main destination  : $blocks_main (want 1)"
+    echo "     refuses an added .edf     : $blocks_finding (want 1)"
+    echo "     allows feature destination: $allows_feature (want 1)"
+    echo "   A guard that blocks everything or nothing is not a guard. Investigate."
+    echo ""
     exit 1
 fi
 

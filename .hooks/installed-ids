@@ -1,0 +1,11 @@
+# Every version of the hooks this project has shipped or used before release:
+# `<hook> <git blob id>`, oldest first.
+#
+# .hooks/install.sh replaces a hook that is listed here, and refuses to touch any other. When you
+# change a hook, add its new id (`git hash-object .hooks/<hook>`). Never remove a line: people
+# who installed that version could then no longer update.
+pre-commit c1fa0d887d25a7aa5dc3affd297b2fa562c70b1e
+pre-commit 3215fe4f003d0932a1c2be1cc9ff5afc76d0aed6
+pre-push 97b0b44aa3a309ec7c596bb10468a1c36959e900
+pre-push 08cd253c44d0c0ae63a5ac7eba1984f4262540d1
+pre-push 61cfd3321dee7cd5f99e97d527b30bd17e5f58c5
