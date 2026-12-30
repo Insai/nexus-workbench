@@ -122,6 +122,10 @@ server. Restart the agent session to pick it up. To go back to the released vers
 
 ## Releasing
 
+Maintainers prepare changes in a private source and copy them into this repository for
+release. Every release is reviewed before its pull request is opened here. Outside fixes
+and pull requests are welcome here, and merged changes are copied back.
+
 Pushing a tag like `v1.2.3` runs [.github/workflows/release.yml](.github/workflows/release.yml).
 It checks that the tag matches the version in the package, runs the checks, builds,
 publishes to PyPI and creates a GitHub release with the changelog section as notes and
